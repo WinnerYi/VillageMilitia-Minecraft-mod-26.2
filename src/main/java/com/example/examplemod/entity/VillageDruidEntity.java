@@ -87,6 +87,13 @@ public class VillageDruidEntity extends PathfinderMob {
     protected SoundEvent getHurtSound(DamageSource damageSource) { return SoundEvents.VILLAGER_HURT; }
     @Override
     protected SoundEvent getDeathSound() { return SoundEvents.VILLAGER_DEATH; }
+
+    @Override
+    public void die(DamageSource source) {
+        DruidSpellGoal.removeSummonedAllies(this);
+        super.die(source);
+    }
+
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
          boolean wasHurt = super.hurtServer(level, source, amount);

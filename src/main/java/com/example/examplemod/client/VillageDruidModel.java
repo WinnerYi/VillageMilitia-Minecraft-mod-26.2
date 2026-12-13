@@ -35,7 +35,9 @@ public class VillageDruidModel extends IllagerModel<VillageDruidRenderer.MyRende
 
         switch (state.spellType) {
             case 1 -> setupNatureBurst(pulse);
-            case 2 -> setupHealingLight(pulse);
+            case 2 -> setupNatureBurst(pulse);
+            case 4 -> setupHealingLight(pulse);
+            case 5 -> setupNatureSummon(pulse);
             default -> setupThornBinding(pulse);
         }
     }
@@ -68,6 +70,15 @@ public class VillageDruidModel extends IllagerModel<VillageDruidRenderer.MyRende
         this.leftArm.yRot = 0.55F;
         this.rightArm.zRot = 0.18F;
         this.leftArm.zRot = -0.18F;
+    }
+
+    private void setupNatureSummon(float pulse) {
+        this.rightArm.xRot = -1.15F - pulse * 0.3F;
+        this.leftArm.xRot = -1.15F - pulse * 0.3F;
+        this.rightArm.yRot = -0.65F;
+        this.leftArm.yRot = 0.65F;
+        this.rightArm.zRot = 0.22F;
+        this.leftArm.zRot = -0.22F;
     }
 
     
