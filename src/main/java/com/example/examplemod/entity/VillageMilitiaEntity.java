@@ -662,23 +662,7 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
         }
     }
     
-    private void spawnFootParticles(ServerLevel level, SimpleParticleType particleType, int count) {
-   
-        for (int i = 0; i < count; i++) {
-            double offsetX = (this.random.nextDouble() - 0.5D) * 0.8D;
-            double offsetZ = (this.random.nextDouble() - 0.5D) * 0.8D;
-            
-            level.sendParticles(
-                particleType,
-                this.getX() + offsetX,
-                this.getY() + 0.1D, 
-                this.getZ() + offsetZ,
-                1,                  
-                0.0D, 0.05D, 0.0D,  
-                0.02D              
-            );
-        }
-    }
+
 
     @Override
     public void tick() {
@@ -727,32 +711,7 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
             }
         }
 
-        if (!this.level().isClientSide() && this.tickCount % 20 == 0) {
-            if (this.level() instanceof ServerLevel serverLevel) {
-                
-                // 根據當前模式播放腳下粒子
-                switch (this.getMilitiaMode()) { 
-                    case FOLLOW -> {
-                       
-                        spawnFootParticles(serverLevel, ParticleTypes.END_ROD, 1);
-                    }
-                    case GUARD -> {
-                       
-                        spawnFootParticles(serverLevel, ParticleTypes.ENCHANT, 1);
-                    }
-                    case PATROL -> {
-                        
-                        spawnFootParticles(serverLevel, ParticleTypes.GLOW, 1);
-                    }
-                    case IDLE -> {
-                        // IDLE 什麼都不做，
-                    }
-                }
-            }
-        }
 
-
-    
 
         
     }

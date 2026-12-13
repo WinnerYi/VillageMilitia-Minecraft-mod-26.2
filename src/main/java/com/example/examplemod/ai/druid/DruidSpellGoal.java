@@ -7,16 +7,24 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
+import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.phys.AABB;
@@ -31,10 +39,27 @@ public class DruidSpellGoal extends Goal {
     private static final double CLOSE_TARGET_RANGE = 6.0D;
     private static final double MAX_RANGE = 14.0D;
     private static final double CASTING_MOVE_SPEED = 0.24D;
+    private static final int WOLF_COUNT = 3;
+    private static final double SUMMON_RANGE = 32.0D;
+    private static final int SUMMON_COOLDOWN_MIN = 800;
+    private static final int SUMMON_COOLDOWN_MAX = 1000;
+    private static final int NO_TARGET_DISMISS_DELAY = 100;
+    private static final int IDLE_COMPANION_MIN_LIFETIME = 600;
+    private static final int IDLE_COMPANION_DISMISS_CHANCE = 200;
+    private static final int IDLE_COMPANION_SUMMON_CHANCE = 80;
+    private static final ParticleOptions JUNGLE_LEAVES = ColorParticleOption.create(
+        ParticleTypes.TINTED_LEAVES,
+        0.25F,
+        0.65F,
+        0.20F
+    );
 
     private final VillageDruidEntity druid;
     private int castTicks;
     private int cooldownTicks;
+    private int summonCooldownTicks;
+    private int noTargetTicks;
+    private int idleCompanionTicks;
     private LivingEntity spellTarget;
     private SpellType spellType;
 
@@ -43,7 +68,8 @@ public class DruidSpellGoal extends Goal {
         NATURE_BURST,
         ARCANE_RAY,
         POISON_BLOOM,
-        HEALING_LIGHT
+        HEALING_LIGHT,
+        NATURE_SUMMON
     }
 
     public DruidSpellGoal(VillageDruidEntity druid) {
@@ -53,9 +79,38 @@ public class DruidSpellGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        LivingEntity currentTarget = this.druid.getTarget();
+        this.updateIdleCompanion(currentTarget != null && currentTarget.isAlive());
+        if (currentTarget == null || !currentTarget.isAlive()) {
+            this.noTargetTicks++;
+            if (this.noTargetTicks >= NO_TARGET_DISMISS_DELAY) {
+                this.removeSummonedAllies();
+            }
+        } else {
+            this.noTargetTicks = 0;
+        }
+
         if (this.cooldownTicks > 0) {
             this.cooldownTicks--;
+        }
+        if (this.summonCooldownTicks > 0) {
+            this.summonCooldownTicks--;
+        }
+
+        if (this.cooldownTicks > 0) {
             return false;
+        }
+
+        LivingEntity target = this.druid.getTarget();
+        if (target != null
+            && target.isAlive()
+            && this.summonCooldownTicks <= 0
+            && this.countSummonedAllies() == 0
+            && this.druid.distanceTo(target) <= MAX_RANGE
+            && this.druid.hasLineOfSight(target)) {
+            this.spellTarget = target;
+            this.spellType = SpellType.NATURE_SUMMON;
+            return true;
         }
 
         if (this.druid.getHealth() <= this.druid.getMaxHealth() * SELF_HEAL_THRESHOLD) {
@@ -63,8 +118,6 @@ public class DruidSpellGoal extends Goal {
             this.spellType = SpellType.HEALING_LIGHT;
             return true;
         }
-
-        LivingEntity target = this.druid.getTarget();
 
         if (target != null && target.isAlive()) {
             LivingEntity criticalAlly = this.findInjuredAlly(COMBAT_HEAL_THRESHOLD);
@@ -155,17 +208,25 @@ public class DruidSpellGoal extends Goal {
                 this.druid.getX(),
                 this.druid.getEyeY(),
                 this.druid.getZ(),
-                2,
-                0.16D,
-                0.16D,
-                0.16D,
+                this.spellType == SpellType.NATURE_SUMMON ? 8 : 2,
+                0.45D,
+                0.7D,
+                0.45D,
                 0.02D
             );
         }
 
         if (this.castTicks >= CAST_TIME) {
             this.castSpell(target);
-            this.cooldownTicks = this.getCooldownTicks();
+            if (this.spellType == SpellType.NATURE_SUMMON) {
+                this.summonCooldownTicks = ThreadLocalRandom.current().nextInt(
+                    SUMMON_COOLDOWN_MIN,
+                    SUMMON_COOLDOWN_MAX + 1
+                );
+                this.cooldownTicks = 20;
+            } else {
+                this.cooldownTicks = this.getCooldownTicks();
+            }
         }
     }
 
@@ -180,6 +241,11 @@ public class DruidSpellGoal extends Goal {
     }
 
     private void castSpell(LivingEntity target) {
+        if (this.spellType == SpellType.NATURE_SUMMON) {
+            this.summonNatureAllies(target);
+            return;
+        }
+
         if (this.spellType == SpellType.HEALING_LIGHT) {
             target.heal(5.0F);
             target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 0));
@@ -311,6 +377,232 @@ public class DruidSpellGoal extends Goal {
         return allies.isEmpty() ? null : allies.get(0);
     }
 
+    private int countSummonedAllies() {
+        AABB searchArea = this.druid.getBoundingBox().inflate(SUMMON_RANGE);
+        return this.druid.level().getEntitiesOfClass(
+            LivingEntity.class,
+            searchArea,
+            ally -> ally.isAlive() && ally.entityTags().contains(this.getCombatSummonTag())
+        ).size();
+    }
+
+    private void summonNatureAllies(LivingEntity target) {
+        if (!(this.druid.level() instanceof ServerLevel serverLevel)
+            || this.countSummonedAllies() > 0) {
+            return;
+        }
+
+        for (int index = 0; index < WOLF_COUNT; index++) {
+            Wolf wolf = EntityTypes.WOLF.create(
+                serverLevel,
+                null,
+                this.druid.blockPosition().offset(index - 1, 0, -1),
+                EntitySpawnReason.SPAWNER,
+                false,
+                false
+            );
+            if (wolf != null) {
+                this.prepareSummonedWolf(wolf);
+                this.addSummonedTargetGoal(wolf);
+                serverLevel.addFreshEntity(wolf);
+            }
+        }
+
+        this.druid.playSound(SoundEvents.EVOKER_CAST_SPELL, 1.0F, 0.8F);
+        this.sendParticles(this.druid, JUNGLE_LEAVES, 80);
+    }
+
+    private void prepareSummonedWolf(Wolf wolf) {
+        wolf.addTag(this.getCombatSummonTag());
+        wolf.setTame(true, true);
+        wolf.setOwner(this.druid);
+        wolf.setComponent(DataComponents.WOLF_COLLAR, DyeColor.GREEN);
+        wolf.setPersistenceRequired();
+    }
+
+    private void updateIdleCompanion(boolean hasTarget) {
+        List<LivingEntity> companions = this.findTaggedAllies(this.getIdleCompanionTag());
+        if (hasTarget) {
+            this.removeTaggedAllies(this.getIdleCompanionTag());
+            this.idleCompanionTicks = 0;
+            return;
+        }
+
+        if (companions.isEmpty()) {
+            this.idleCompanionTicks = 0;
+            if (ThreadLocalRandom.current().nextInt(IDLE_COMPANION_SUMMON_CHANCE) == 0) {
+                this.summonIdleCompanion();
+            }
+            return;
+        }
+
+        this.idleCompanionTicks++;
+        if (this.idleCompanionTicks >= IDLE_COMPANION_MIN_LIFETIME
+            && ThreadLocalRandom.current().nextInt(IDLE_COMPANION_DISMISS_CHANCE) == 0) {
+            this.removeTaggedAllies(this.getIdleCompanionTag());
+            this.idleCompanionTicks = 0;
+        }
+    }
+
+    private void summonIdleCompanion() {
+        if (!(this.druid.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+
+        Wolf wolf = EntityTypes.WOLF.create(
+            serverLevel,
+            null,
+            this.druid.blockPosition().offset(0, 1, 0),
+            EntitySpawnReason.SPAWNER,
+            false,
+            false
+        );
+        if (wolf == null) {
+            return;
+        }
+
+        wolf.addTag(this.getIdleCompanionTag());
+        wolf.setTame(true, true);
+        wolf.setOwner(this.druid);
+        wolf.setComponent(DataComponents.WOLF_COLLAR, DyeColor.GREEN);
+        wolf.setPersistenceRequired();
+        serverLevel.addFreshEntity(wolf);
+        this.sendParticles(wolf, JUNGLE_LEAVES, 24);
+    }
+
+    private void addSummonedTargetGoal(Mob summonedAlly) {
+        summonedAlly.targetSelector.addGoal(0, new SummonedTargetGoal(summonedAlly, this.druid));
+    }
+
+    private static final class SummonedTargetGoal extends Goal {
+        private final Mob summonedAlly;
+        private final VillageDruidEntity druid;
+
+        private SummonedTargetGoal(Mob summonedAlly, VillageDruidEntity druid) {
+            this.summonedAlly = summonedAlly;
+            this.druid = druid;
+            this.setFlags(EnumSet.of(Goal.Flag.TARGET));
+        }
+
+        @Override
+        public boolean canUse() {
+            return this.summonedAlly.isAlive()
+                && (this.isInvalidTarget(this.summonedAlly.getTarget())
+                    || this.findAttackTarget() != null);
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.summonedAlly.isAlive()
+                && (this.isInvalidTarget(this.summonedAlly.getTarget())
+                    || this.findAttackTarget() != null);
+        }
+
+        @Override
+        public void stop() {
+            this.summonedAlly.setTarget(null);
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = this.findAttackTarget();
+            this.summonedAlly.setTarget(target);
+        }
+
+        private LivingEntity findAttackTarget() {
+            AABB searchArea = this.summonedAlly.getBoundingBox().inflate(16.0D, 4.0D, 16.0D);
+            List<Monster> enemies = this.summonedAlly.level().getEntitiesOfClass(
+                Monster.class,
+                searchArea,
+                enemy -> enemy.isAlive()
+                    && !(enemy instanceof Creeper)
+                    && this.summonedAlly.hasLineOfSight(enemy)
+            );
+
+            enemies.sort((first, second) -> Double.compare(
+                this.summonedAlly.distanceToSqr(first),
+                this.summonedAlly.distanceToSqr(second)
+            ));
+            return enemies.isEmpty() ? null : enemies.get(0);
+        }
+
+        private static boolean isInvalidTarget(LivingEntity entity) {
+            return entity != null
+                && (!(entity instanceof Monster)
+                    || entity instanceof Creeper
+                    || entity instanceof VillageDruidEntity
+                    || entity instanceof VillageMilitiaEntity);
+        }
+    }
+
+    public static void removeSummonedAllies(VillageDruidEntity druid) {
+        AABB searchArea = druid.getBoundingBox().inflate(SUMMON_RANGE * 2.0D);
+        List<LivingEntity> summonedAllies = druid.level().getEntitiesOfClass(
+            LivingEntity.class,
+            searchArea,
+            entity -> entity.entityTags().stream().anyMatch(
+                tag -> tag.startsWith(getCombatSummonTag(druid))
+            )
+        );
+
+        discardWithLeaves(druid, summonedAllies);
+    }
+
+    private void removeSummonedAllies() {
+        this.removeTaggedAllies(this.getCombatSummonTag());
+    }
+
+    private List<LivingEntity> findTaggedAllies(String tag) {
+        AABB searchArea = this.druid.getBoundingBox().inflate(SUMMON_RANGE * 2.0D);
+        return this.druid.level().getEntitiesOfClass(
+            LivingEntity.class,
+            searchArea,
+            entity -> entity.isAlive() && entity.entityTags().contains(tag)
+        );
+    }
+
+    private void removeTaggedAllies(String tag) {
+        discardWithLeaves(this.druid, this.findTaggedAllies(tag));
+    }
+
+    private static void discardWithLeaves(
+        VillageDruidEntity druid,
+        List<LivingEntity> allies
+    ) {
+        for (LivingEntity ally : allies) {
+            if (druid.level() instanceof ServerLevel serverLevel) {
+                serverLevel.sendParticles(
+                    JUNGLE_LEAVES,
+                    ally.getX(),
+                    ally.getY(0.5D),
+                    ally.getZ(),
+                    24,
+                    0.3D,
+                    0.45D,
+                    0.3D,
+                    0.02D
+                );
+            }
+            ally.discard();
+        }
+    }
+
+    private String getCombatSummonTag() {
+        return getCombatSummonTag(this.druid);
+    }
+
+    private String getIdleCompanionTag() {
+        return getIdleCompanionTag(this.druid);
+    }
+
+    private static String getCombatSummonTag(VillageDruidEntity druid) {
+        return "village_druid_summon_" + druid.getUUID();
+    }
+
+    private static String getIdleCompanionTag(VillageDruidEntity druid) {
+        return getCombatSummonTag(druid) + "_idle";
+    }
+
     private void sendParticles(LivingEntity target, net.minecraft.core.particles.ParticleOptions particles, int count) {
         if (this.druid.level() instanceof ServerLevel serverLevel) {
             serverLevel.sendParticles(
@@ -401,6 +693,7 @@ public class DruidSpellGoal extends Goal {
             case ARCANE_RAY -> ParticleTypes.END_ROD;
             case POISON_BLOOM -> ParticleTypes.CRIMSON_SPORE;
             case HEALING_LIGHT -> ParticleTypes.CHERRY_LEAVES;
+            case NATURE_SUMMON -> JUNGLE_LEAVES;
             case null -> ParticleTypes.WITCH;
         };
     }
@@ -412,6 +705,7 @@ public class DruidSpellGoal extends Goal {
             case ARCANE_RAY -> ThreadLocalRandom.current().nextInt(33, 48);
             case POISON_BLOOM -> ThreadLocalRandom.current().nextInt(28, 43);
             case HEALING_LIGHT -> ThreadLocalRandom.current().nextInt(70, 101);
+            case NATURE_SUMMON -> ThreadLocalRandom.current().nextInt(800, 1001);
             case null -> 100;
         };
     }
