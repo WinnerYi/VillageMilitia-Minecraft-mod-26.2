@@ -1,8 +1,12 @@
 package com.example.examplemod;
 
+import com.example.examplemod.ai.druid.DruidSpellGoal;
 import com.example.examplemod.entity.VillageDruidEntity;
 import com.example.examplemod.entity.VillageMilitiaEntity;
 
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -101,23 +105,34 @@ public class ModEntityEvents {
             raider.targetSelector.addGoal(1, new ForceTargetGuardGoal(raider));
         }
 
+        if (event.getEntity() instanceof Wolf wolf
+            && DruidSpellGoal.isCombatSummonedAlly(wolf)) {
+            DruidSpellGoal.attachSummonedTargetGoal(wolf);
+        }
+
     }
 
 
     @SubscribeEvent
     public static void onVillagerInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel().isClientSide() || event.getHand() != event.getEntity().getUsedItemHand()) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
 
-        net.minecraft.world.entity.player.Player player = event.getEntity();
+        Player player = event.getEntity();
         ItemStack mainHandItem = player.getMainHandItem();
 
         if (player.isShiftKeyDown()) {
             if (event.getTarget() instanceof Villager villager) {
                 boolean isNone = villager.getVillagerData().profession().is(VillagerProfession.NONE);
 
-                if (isNone && !villager.isBaby()) {
+                if (isNone && !villager.isBaby()
+                    && (mainHandItem.is(Items.IRON_HELMET) || mainHandItem.is(Items.GOLDEN_APPLE))) {
+                    if (event.getLevel().isClientSide()) {
+                        event.setCancellationResult(InteractionResult.SUCCESS);
+                        event.setCanceled(true);
+                        return;
+                    }
                     ServerLevel serverLevel = (ServerLevel) event.getLevel();
                     BlockPos spawnPos = villager.blockPosition();
                     if (mainHandItem.is(Items.IRON_HELMET)) {
@@ -181,12 +196,18 @@ public class ModEntityEvents {
 
     @net.neoforged.bus.api.SubscribeEvent
     public static void onVillageMembersHurt(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
-        net.minecraft.world.entity.LivingEntity victim = event.getEntity();
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide()) {
+            return;
+        }
 
         if (victim instanceof AbstractVillager || victim instanceof IronGolem) {
-            if (event.getSource().getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker) {
+            if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+                if (VillageMilitiaEntity.isFriendlyEntity(attacker)
+                    || (attacker instanceof Player player && (player.isCreative() || player.isSpectator()))) {
+                    return;
+                }
                 
-               
                 net.minecraft.world.phys.AABB alertArea = victim.getBoundingBox().inflate(32.0D);
                 java.util.List<LivingEntity> nearbyUnits = victim.level().getEntitiesOfClass(
                     LivingEntity.class,
@@ -208,26 +229,29 @@ public class ModEntityEvents {
 
 
     @net.neoforged.bus.api.SubscribeEvent
-        public static void onMilitiaHurt(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) {
+    public static void onMilitiaHurt(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) {
+        if (event.getEntity() instanceof LivingEntity livingEntity
+            && !livingEntity.level().isClientSide()
+            && isVillageUnit(livingEntity)
+            && livingEntity instanceof Mob villageUnit) {
+           
+            if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+                if (VillageMilitiaEntity.isFriendlyEntity(attacker)
+                    || (attacker instanceof Player player && (player.isCreative() || player.isSpectator()))) {
+                    return;
+                }
             
-            if (event.getEntity() instanceof LivingEntity livingEntity
-                && isVillageUnit(livingEntity)
-                && livingEntity instanceof Mob villageUnit) {
-               
-                if (event.getSource().getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker) {
-                    
-                
-                    net.minecraft.world.phys.AABB searchArea = villageUnit.getBoundingBox().inflate(16.0D);
-                    java.util.List<net.minecraft.world.entity.animal.golem.IronGolem> golems = 
-                        villageUnit.level().getEntitiesOfClass(net.minecraft.world.entity.animal.golem.IronGolem.class, searchArea);
+                net.minecraft.world.phys.AABB searchArea = villageUnit.getBoundingBox().inflate(16.0D);
+                java.util.List<IronGolem> golems =
+                    villageUnit.level().getEntitiesOfClass(IronGolem.class, searchArea);
 
-                    
-                    for (net.minecraft.world.entity.animal.golem.IronGolem golem : golems) {
-                        if (attacker != golem) {
-                            golem.setTarget(attacker);
-                        }
+                
+                for (IronGolem golem : golems) {
+                    if (attacker != golem) {
+                        golem.setTarget(attacker);
                     }
                 }
             }
         }
+    }
 }

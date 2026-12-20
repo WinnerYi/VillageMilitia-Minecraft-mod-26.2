@@ -15,7 +15,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.ModContainer;
@@ -26,11 +25,9 @@ import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.minecraft.world.inventory.MenuType;
 import com.example.examplemod.menu.MilitiaEquipmentMenu;
-import com.example.examplemod.client.MilitiaEquipmentScreen;
 
 @Mod("village_militia")
 public class ExampleMod {
@@ -77,8 +74,6 @@ public class ExampleMod {
     
         modEventBus.addListener(this::registerEntityAttributes);
         modEventBus.addListener(this::registerSpawnPlacements);
-        modEventBus.addListener(this::registerRenderers);
-        modEventBus.addListener(this::registerMenuScreens);
 
         NeoForge.EVENT_BUS.register(this);
 
@@ -125,16 +120,6 @@ public class ExampleMod {
         LOGGER.info("HELLO from server starting");
     }
 
-    private void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(ModEntities.VILLAGE_MILITIA.get(), com.example.examplemod.client.VillageMilitiaRenderer::new);
-        event.registerEntityRenderer(ModEntities.VILLAGE_DRUID.get(), com.example.examplemod.client.VillageDruidRenderer::new);
-    }
-
-    private void registerMenuScreens(RegisterMenuScreensEvent event) {
-        event.register(MILITIA_EQUIPMENT_MENU.get(), MilitiaEquipmentScreen::new);
-    }
-
-
     @net.neoforged.fml.common.EventBusSubscriber(modid = ExampleMod.MODID)
     public static class GameEvents {
         
@@ -151,3 +136,4 @@ public class ExampleMod {
 
     
 }
+

@@ -1,7 +1,9 @@
 package com.example.examplemod.menu;
 
 import com.example.examplemod.entity.VillageMilitiaEntity;
+import javax.annotation.Nullable;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -26,9 +28,9 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         EquipmentSlot.OFFHAND
     };
 
-    private final VillageMilitiaEntity militia;
+    private final @Nullable VillageMilitiaEntity militia;
 
-    public MilitiaEquipmentMenu(int containerId, Inventory playerInventory, VillageMilitiaEntity militia) {
+    public MilitiaEquipmentMenu(int containerId, Inventory playerInventory, @Nullable VillageMilitiaEntity militia) {
         super(TYPE, containerId);
         this.militia = militia;
 
@@ -51,16 +53,23 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
     }
 
     public MilitiaEquipmentMenu(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf data) {
-        this(containerId, playerInventory,
-            (VillageMilitiaEntity) playerInventory.player.level().getEntity(data.readVarInt()));
+        this(containerId, playerInventory, resolveMilitia(playerInventory, data.readVarInt()));
     }
 
-    public VillageMilitiaEntity getMilitia() {
+    private static @Nullable VillageMilitiaEntity resolveMilitia(Inventory playerInventory, int entityId) {
+        Entity entity = playerInventory.player.level().getEntity(entityId);
+        return entity instanceof VillageMilitiaEntity resolved ? resolved : null;
+    }
+
+    public @Nullable VillageMilitiaEntity getMilitia() {
         return militia;
     }
 
     @Override
     public boolean stillValid(Player player) {
+        if (militia == null) {
+            return false;
+        }
         Player owner = militia.getOwner();
         return militia.isAlive()
             && player.distanceToSqr(militia) <= 64.0D
@@ -104,10 +113,10 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
     }
 
     private static final class EquipmentSlotAdapter extends Slot {
-        private final VillageMilitiaEntity militia;
+        private final @Nullable VillageMilitiaEntity militia;
         private final EquipmentSlot equipmentSlot;
 
-        private EquipmentSlotAdapter(VillageMilitiaEntity militia, EquipmentSlot equipmentSlot, int x, int y) {
+        private EquipmentSlotAdapter(@Nullable VillageMilitiaEntity militia, EquipmentSlot equipmentSlot, int x, int y) {
             super(new EquipmentContainer(militia, equipmentSlot), 0, x, y);
             this.militia = militia;
             this.equipmentSlot = equipmentSlot;
@@ -115,6 +124,9 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public boolean mayPlace(ItemStack stack) {
+            if (militia == null) {
+                return false;
+            }
             if (equipmentSlot == EquipmentSlot.MAINHAND
                 || equipmentSlot == EquipmentSlot.OFFHAND) {
                 return !stack.isEmpty();
@@ -125,12 +137,14 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public ItemStack getItem() {
-            return militia.getItemBySlot(equipmentSlot);
+            return militia == null ? ItemStack.EMPTY : militia.getItemBySlot(equipmentSlot);
         }
 
         @Override
         public void set(ItemStack stack) {
-            militia.setItemSlot(equipmentSlot, stack);
+            if (militia != null) {
+                militia.setItemSlot(equipmentSlot, stack);
+            }
         }
 
         @Override
@@ -156,10 +170,10 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
     }
 
     private static final class EquipmentContainer implements Container {
-        private final VillageMilitiaEntity militia;
+        private final @Nullable VillageMilitiaEntity militia;
         private final EquipmentSlot equipmentSlot;
 
-        private EquipmentContainer(VillageMilitiaEntity militia, EquipmentSlot equipmentSlot) {
+        private EquipmentContainer(@Nullable VillageMilitiaEntity militia, EquipmentSlot equipmentSlot) {
             this.militia = militia;
             this.equipmentSlot = equipmentSlot;
         }
@@ -176,12 +190,12 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public ItemStack getItem(int slot) {
-            return slot == 0 ? militia.getItemBySlot(equipmentSlot) : ItemStack.EMPTY;
+            return slot == 0 && militia != null ? militia.getItemBySlot(equipmentSlot) : ItemStack.EMPTY;
         }
 
         @Override
         public ItemStack removeItem(int slot, int amount) {
-            if (slot != 0) {
+            if (slot != 0 || militia == null) {
                 return ItemStack.EMPTY;
             }
             ItemStack current = militia.getItemBySlot(equipmentSlot);
@@ -192,7 +206,7 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public ItemStack removeItemNoUpdate(int slot) {
-            if (slot != 0) {
+            if (slot != 0 || militia == null) {
                 return ItemStack.EMPTY;
             }
             ItemStack current = militia.getItemBySlot(equipmentSlot);
@@ -202,7 +216,7 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public void setItem(int slot, ItemStack stack) {
-            if (slot == 0) {
+            if (slot == 0 && militia != null) {
                 militia.setItemSlot(equipmentSlot, stack);
             }
         }
@@ -213,12 +227,14 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public boolean stillValid(Player player) {
-            return militia.isAlive() && player.distanceToSqr(militia) <= 64.0D;
+            return militia != null && militia.isAlive() && player.distanceToSqr(militia) <= 64.0D;
         }
 
         @Override
         public void clearContent() {
-            militia.setItemSlot(equipmentSlot, ItemStack.EMPTY);
+            if (militia != null) {
+                militia.setItemSlot(equipmentSlot, ItemStack.EMPTY);
+            }
         }
 
     }

@@ -10,7 +10,9 @@ public class MilitiaProtectOwnerGoal extends TargetGoal {
     private final VillageMilitiaEntity militia;
     private LivingEntity attackerOrTarget;
     private int lastHurtByTimestamp;
+    private int lastHurtMobTimestamp;
     private int retaliationTicks;
+    private boolean triggeredByHurtBy;
 
     public MilitiaProtectOwnerGoal(VillageMilitiaEntity militia) {
         super(militia, false);
@@ -27,35 +29,44 @@ public class MilitiaProtectOwnerGoal extends TargetGoal {
             return false;
         }
 
-        LivingEntity candidate = owner.getLastHurtByMob();
-        int currentTimestamp = owner.getLastHurtByMobTimestamp();
-
-        if (candidate == null || currentTimestamp == this.lastHurtByTimestamp) {
-            candidate = owner.getLastHurtMob();
-            currentTimestamp = owner.getLastHurtMobTimestamp();
+        LivingEntity hurtByCandidate = owner.getLastHurtByMob();
+        int hurtByTimestamp = owner.getLastHurtByMobTimestamp();
+        if (hurtByCandidate != null
+            && hurtByTimestamp != this.lastHurtByTimestamp
+            && isValidCandidate(hurtByCandidate, owner)) {
+            this.attackerOrTarget = hurtByCandidate;
+            this.triggeredByHurtBy = true;
+            return true;
         }
-        if (candidate == null || currentTimestamp == this.lastHurtByTimestamp || !candidate.isAlive()) {
+
+        LivingEntity hurtMobCandidate = owner.getLastHurtMob();
+        int hurtMobTimestamp = owner.getLastHurtMobTimestamp();
+        if (hurtMobCandidate != null
+            && hurtMobTimestamp != this.lastHurtMobTimestamp
+            && isValidCandidate(hurtMobCandidate, owner)) {
+            this.attackerOrTarget = hurtMobCandidate;
+            this.triggeredByHurtBy = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    private boolean isValidCandidate(LivingEntity candidate, Player owner) {
+        if (!candidate.isAlive() || !candidate.isAttackable() || candidate.isSpectator()) {
             return false;
         }
-
         if (this.militia.distanceToSqr(candidate) > 256.0D || owner.distanceToSqr(candidate) > 256.0D) {
             return false;
         }
-
-        if (isFriendlyFire(candidate, owner)) {
-            return false;
-        }
-
-        if (!candidate.isAttackable() || candidate.isSpectator()) {
-            return false;
-        }
-
-        this.attackerOrTarget = candidate;
-        return true;
+        return !isFriendlyFire(candidate, owner);
     }
 
     @Override
     public boolean canContinueToUse() {
+        if (this.militia.getMilitiaMode() == VillageMilitiaEntity.MilitiaMode.IDLE) {
+            return false;
+        }
         LivingEntity target = this.mob.getTarget();
         Player owner = this.militia.getOwner();
         return this.retaliationTicks-- > 0
@@ -77,7 +88,11 @@ public class MilitiaProtectOwnerGoal extends TargetGoal {
 
         Player owner = this.militia.getOwner();
         if (owner != null) {
-            this.lastHurtByTimestamp = Math.max(owner.getLastHurtByMobTimestamp(), owner.getLastHurtMobTimestamp());
+            if (this.triggeredByHurtBy) {
+                this.lastHurtByTimestamp = owner.getLastHurtByMobTimestamp();
+            } else {
+                this.lastHurtMobTimestamp = owner.getLastHurtMobTimestamp();
+            }
         }
 
         super.start();

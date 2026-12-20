@@ -31,11 +31,12 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class DruidSpellGoal extends Goal {
-    private static final int CAST_TIME = 25;
+    public static final int CAST_TIME = 25;
+    private static final String SUMMON_TAG_PREFIX = "village_druid_summon_";
+    private static final String IDLE_TAG_SUFFIX = "_idle";
     private static final float SELF_HEAL_THRESHOLD = 0.35F;
     private static final float COMBAT_HEAL_THRESHOLD = 0.30F;
     private static final float IDLE_HEAL_THRESHOLD = 0.75F;
-    private static final double MIN_RANGE = 4.0D;
     private static final double CLOSE_TARGET_RANGE = 6.0D;
     private static final double MAX_RANGE = 14.0D;
     private static final double CASTING_MOVE_SPEED = 0.24D;
@@ -145,12 +146,6 @@ public class DruidSpellGoal extends Goal {
             return true;
         }
 
-        if (distance < MIN_RANGE
-            && distance <= MAX_RANGE
-            && this.druid.hasLineOfSight(target)) {
-            return false;
-        }
-
         if (distance <= MAX_RANGE && this.druid.hasLineOfSight(target)) {
             this.spellTarget = target;
             int attackType = ThreadLocalRandom.current().nextInt(4);
@@ -255,8 +250,12 @@ public class DruidSpellGoal extends Goal {
             return;
         }
 
+        if (!(this.druid.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+
         if (this.spellType == SpellType.THORN_BINDING) {
-            target.hurt(this.druid.damageSources().magic(), 4.0F);
+            target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 4.0F);
             target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 120, 1));
             this.druid.playSound(SoundEvents.EVOKER_FANGS_ATTACK, 1.0F, 1.15F);
             this.sendParticles(target, ParticleTypes.CRIT, 18);
@@ -265,7 +264,7 @@ public class DruidSpellGoal extends Goal {
         }
 
         if (this.spellType == SpellType.ARCANE_RAY) {
-            target.hurt(this.druid.damageSources().magic(), 6.0F);
+            target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 6.0F);
             target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 100, 0));
             this.druid.playSound(SoundEvents.AMETHYST_BLOCK_RESONATE, 1.2F, 1.4F);
             this.sendParticles(target, ParticleTypes.END_ROD, 18);
@@ -274,7 +273,7 @@ public class DruidSpellGoal extends Goal {
         }
 
         if (this.spellType == SpellType.POISON_BLOOM) {
-            target.hurt(this.druid.damageSources().magic(), 2.0F);
+            target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 2.0F);
             target.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 0));
             target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 1));
             this.druid.playSound(SoundEvents.SPORE_BLOSSOM_STEP, 1.0F, 0.7F);
@@ -283,14 +282,14 @@ public class DruidSpellGoal extends Goal {
             return;
         }
 
-        target.hurt(this.druid.damageSources().magic(), 3.0F);
+        target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 3.0F);
         target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 0));
 
         Vec3 knockbackDirection = target.position().subtract(this.druid.position()).normalize();
         target.push(knockbackDirection.x * 1.15D, 0.28D, knockbackDirection.z * 1.15D);
         target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 1));
         this.druid.playSound(SoundEvents.EVOKER_CAST_SPELL, 1.2F, 0.75F);
-        this.damageNearbyEnemies(target);
+        this.damageNearbyEnemies(serverLevel, target);
         this.sendParticles(target, ParticleTypes.EXPLOSION_EMITTER, 1);
         this.sendParticles(target, ParticleTypes.EXPLOSION, 4);
         this.sendParticles(target, ParticleTypes.ENCHANTED_HIT, 16);
@@ -470,43 +469,78 @@ public class DruidSpellGoal extends Goal {
         this.sendParticles(wolf, JUNGLE_LEAVES, 24);
     }
 
+    public static boolean isCombatSummonedAlly(LivingEntity entity) {
+        return entity.entityTags().stream().anyMatch(
+            tag -> tag.startsWith(SUMMON_TAG_PREFIX) && !tag.endsWith(IDLE_TAG_SUFFIX)
+        );
+    }
+
+    public static void attachSummonedTargetGoal(Mob summonedAlly) {
+        boolean alreadyAttached = summonedAlly.targetSelector.getAvailableGoals().stream()
+            .anyMatch(wrapped -> wrapped.getGoal() instanceof SummonedTargetGoal);
+        if (!alreadyAttached) {
+            summonedAlly.targetSelector.addGoal(0, new SummonedTargetGoal(summonedAlly));
+        }
+    }
+
     private void addSummonedTargetGoal(Mob summonedAlly) {
-        summonedAlly.targetSelector.addGoal(0, new SummonedTargetGoal(summonedAlly, this.druid));
+        attachSummonedTargetGoal(summonedAlly);
     }
 
     private static final class SummonedTargetGoal extends Goal {
         private final Mob summonedAlly;
-        private final VillageDruidEntity druid;
+        private int retargetCooldown;
 
-        private SummonedTargetGoal(Mob summonedAlly, VillageDruidEntity druid) {
+        private SummonedTargetGoal(Mob summonedAlly) {
             this.summonedAlly = summonedAlly;
-            this.druid = druid;
             this.setFlags(EnumSet.of(Goal.Flag.TARGET));
         }
 
         @Override
         public boolean canUse() {
             return this.summonedAlly.isAlive()
-                && (this.isInvalidTarget(this.summonedAlly.getTarget())
+                && (isInvalidTarget(this.summonedAlly.getTarget())
                     || this.findAttackTarget() != null);
         }
 
         @Override
         public boolean canContinueToUse() {
-            return this.summonedAlly.isAlive()
-                && (this.isInvalidTarget(this.summonedAlly.getTarget())
-                    || this.findAttackTarget() != null);
+            if (!this.summonedAlly.isAlive()) {
+                return false;
+            }
+            LivingEntity current = this.summonedAlly.getTarget();
+            if (current != null && current.isAlive() && !isInvalidTarget(current)) {
+                return true;
+            }
+            return isInvalidTarget(current) || this.findAttackTarget() != null;
+        }
+
+        @Override
+        public void start() {
+            this.retargetCooldown = 0;
         }
 
         @Override
         public void stop() {
             this.summonedAlly.setTarget(null);
+            this.retargetCooldown = 0;
         }
 
         @Override
         public void tick() {
-            LivingEntity target = this.findAttackTarget();
-            this.summonedAlly.setTarget(target);
+            LivingEntity current = this.summonedAlly.getTarget();
+            if (isInvalidTarget(current)) {
+                this.summonedAlly.setTarget(null);
+                this.retargetCooldown = 0;
+            }
+            if (this.retargetCooldown > 0) {
+                this.retargetCooldown--;
+                return;
+            }
+            if (current == null || !current.isAlive() || isInvalidTarget(current)) {
+                this.summonedAlly.setTarget(this.findAttackTarget());
+                this.retargetCooldown = 10;
+            }
         }
 
         private LivingEntity findAttackTarget() {
@@ -596,11 +630,11 @@ public class DruidSpellGoal extends Goal {
     }
 
     private static String getCombatSummonTag(VillageDruidEntity druid) {
-        return "village_druid_summon_" + druid.getUUID();
+        return SUMMON_TAG_PREFIX + druid.getUUID();
     }
 
     private static String getIdleCompanionTag(VillageDruidEntity druid) {
-        return getCombatSummonTag(druid) + "_idle";
+        return getCombatSummonTag(druid) + IDLE_TAG_SUFFIX;
     }
 
     private void sendParticles(LivingEntity target, net.minecraft.core.particles.ParticleOptions particles, int count) {
@@ -664,7 +698,7 @@ public class DruidSpellGoal extends Goal {
         }
     }
 
-    private void damageNearbyEnemies(LivingEntity primaryTarget) {
+    private void damageNearbyEnemies(ServerLevel serverLevel, LivingEntity primaryTarget) {
         AABB blastArea = primaryTarget.getBoundingBox().inflate(2.5D);
         List<Monster> nearbyEnemies = this.druid.level().getEntitiesOfClass(
             Monster.class,
@@ -673,7 +707,11 @@ public class DruidSpellGoal extends Goal {
         );
 
         for (Monster nearbyEnemy : nearbyEnemies) {
-            nearbyEnemy.hurt(this.druid.damageSources().magic(), 2.0F);
+            nearbyEnemy.hurtServer(
+                serverLevel,
+                this.druid.damageSources().indirectMagic(this.druid, this.druid),
+                2.0F
+            );
 
             Vec3 knockbackDirection = nearbyEnemy.position()
                 .subtract(primaryTarget.position())

@@ -1,10 +1,12 @@
 package com.example.examplemod.ai.militia;
 
+import com.example.examplemod.entity.VillageMilitiaEntity;
 import net.minecraft.world.entity.ai.goal.*;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.player.Player;
 import java.util.EnumSet;
 import java.util.List;
 import net.minecraft.world.phys.AABB;
@@ -92,7 +94,11 @@ public class MilitiaAttackTargetGoal extends Goal {
         LivingEntity attacker = this.mob.getLastHurtByMob();
         int currentHurtTimestamp = this.mob.getLastHurtByMobTimestamp();
 
-        if (attacker != null && attacker.isAlive() && this.mob.distanceToSqr(attacker) <= range * range) {
+        if (attacker != null
+            && attacker.isAlive()
+            && !VillageMilitiaEntity.isFriendlyEntity(attacker)
+            && !(attacker instanceof Player player && (player.isCreative() || player.isSpectator()))
+            && this.mob.distanceToSqr(attacker) <= range * range) {
             
             // 只要時間戳改變（代表被打了一下）
             if (currentHurtTimestamp != this.lastHurtTimestamp) {

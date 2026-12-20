@@ -113,7 +113,7 @@ public class MilitiaCrossbowRetreatGoal extends Goal {
             }
         
             // 🎯 小於 10 格：敵人太近，一邊拉弦，一邊往後撤退
-            else  if (distanceToTarget <= 11.0D && this.mob.getMilitiaMode() != VillageMilitiaEntity.MilitiaMode.GUARD 
+            else  if (distanceToTarget <= 10.0D && this.mob.getMilitiaMode() != VillageMilitiaEntity.MilitiaMode.GUARD 
                      || distanceToTarget <= 4.0D && this.mob.getMilitiaMode() == VillageMilitiaEntity.MilitiaMode.GUARD 
                      ){
                 this.pathUpdateTimer++;
@@ -143,6 +143,18 @@ public class MilitiaCrossbowRetreatGoal extends Goal {
         else {
             this.mob.setChargingCrossbow(false);
             this.mob.stopUsingItem(); 
+
+            if (!this.mob.hasLineOfSight(target)) {
+                if (this.mob.getMilitiaMode() != VillageMilitiaEntity.MilitiaMode.GUARD) {
+                    this.pathUpdateTimer++;
+                    if (this.pathUpdateTimer >= 8 || movingEntity.getNavigation().isDone()) {
+                        this.pathUpdateTimer = 0;
+                        double baseSpeed = isRiding ? 0.6D : 0.45D;
+                        movingEntity.getNavigation().moveTo(target, baseSpeed * this.moveSpeedFactor);
+                    }
+                }
+                return;
+            }
 
             movingEntity.getNavigation().stop();
 
