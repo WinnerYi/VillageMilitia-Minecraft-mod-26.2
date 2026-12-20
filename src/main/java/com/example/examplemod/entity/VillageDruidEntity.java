@@ -6,8 +6,10 @@ import com.example.examplemod.ai.druid.DruidLookAtTargetGoal;
 import com.example.examplemod.ai.druid.DruidSpellGoal;
 import com.example.examplemod.ai.militia.MilitiaAttackTargetGoal;
 
+import javax.annotation.Nullable;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -37,6 +39,7 @@ public class VillageDruidEntity extends PathfinderMob {
 
     public VillageDruidEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
+        this.getNavigation().setCanOpenDoors(true);
     }
 
     @Override
@@ -79,7 +82,23 @@ public class VillageDruidEntity extends PathfinderMob {
     }
 
     public float getCastProgress(float partialTick) {
-        return Math.min(1.0F, (this.entityData.get(CAST_TICKS) + partialTick) / 30.0F);
+        return Math.min(1.0F, (this.entityData.get(CAST_TICKS) + partialTick) / (float) DruidSpellGoal.CAST_TIME);
+    }
+
+    @Override
+    public void setTarget(@Nullable LivingEntity target) {
+        if (VillageMilitiaEntity.isFriendlyEntity(target)) {
+            return;
+        }
+        if (target instanceof Player player && (player.isCreative() || player.isSpectator())) {
+            return;
+        }
+        super.setTarget(target);
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distanceToClosestPlayerSq) {
+        return false;
     }
     @Override
     protected SoundEvent getAmbientSound() { return SoundEvents.VILLAGER_AMBIENT; }

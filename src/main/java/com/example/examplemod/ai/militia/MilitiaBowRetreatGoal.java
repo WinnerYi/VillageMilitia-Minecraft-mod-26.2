@@ -79,7 +79,8 @@ public class MilitiaBowRetreatGoal extends Goal {
         }
 
         int ticksHeld = this.mob.getTicksUsingItem();
-        boolean isAimingToShoot = ticksHeld >= (this.targetChargeTicks - 3);
+        boolean hasLineOfSight = this.mob.hasLineOfSight(target);
+        boolean isAimingToShoot = hasLineOfSight && ticksHeld >= (this.targetChargeTicks - 3);
 
         boolean isRiding = this.mob.isPassenger() && this.mob.getVehicle() instanceof PathfinderMob;
         PathfinderMob movingEntity = isRiding ? (PathfinderMob) this.mob.getVehicle() : this.mob;
@@ -100,7 +101,7 @@ public class MilitiaBowRetreatGoal extends Goal {
                 }
             } 
          
-            else if (distanceToTarget <= 11.0D && this.mob.getMilitiaMode() != VillageMilitiaEntity.MilitiaMode.GUARD 
+            else if (distanceToTarget <= 10.0D && this.mob.getMilitiaMode() != VillageMilitiaEntity.MilitiaMode.GUARD 
                      || distanceToTarget <= 4.0D && this.mob.getMilitiaMode() == VillageMilitiaEntity.MilitiaMode.GUARD ){
                 this.pathUpdateTimer++;
                 if (this.pathUpdateTimer >= 10 || movingEntity.getNavigation().isDone()) {
@@ -129,8 +130,8 @@ public class MilitiaBowRetreatGoal extends Goal {
             }
         }
 
-        // 發射邏輯
-        if (ticksHeld >= this.targetChargeTicks) {
+        // 發射邏輯（需有視線才射擊，避免隔牆空射）
+        if (ticksHeld >= this.targetChargeTicks && hasLineOfSight) {
             if (this.mob.level() instanceof ServerLevel serverLevel) {
                 float power = BowItem.getPowerForTime(ticksHeld);
                 if (power >= 0.1F) {

@@ -1,5 +1,6 @@
 package com.example.examplemod.client;
 
+import com.example.examplemod.entity.VillageMilitiaEntity;
 import com.example.examplemod.menu.MilitiaEquipmentMenu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -33,33 +34,48 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
         );
         graphics.fill(RenderPipelines.GUI, this.leftPos + 95, this.topPos + 8,
             this.leftPos + 171, this.topPos + 78, 0xFFC6C6C6);
-        InventoryScreen.extractEntityInInventoryFollowsMouse(
-            graphics,
-            this.leftPos + 13,
-            this.topPos + 8,
-            this.leftPos + 89,
-            this.topPos + 78,
-            30,
-            0.0625F,
-            mouseX,
-            mouseY,
-            this.menu.getMilitia()
-        );
+        VillageMilitiaEntity militia = this.menu.getMilitia();
+        if (militia != null) {
+            InventoryScreen.extractEntityInInventoryFollowsMouse(
+                graphics,
+                this.leftPos + 13,
+                this.topPos + 8,
+                this.leftPos + 89,
+                this.topPos + 78,
+                30,
+                0.0625F,
+                mouseX,
+                mouseY,
+                militia
+            );
+        }
     }
 
     @Override
     public void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        String ownerName = this.menu.getMilitia().getOwner() == null
-            ? "None"
-            : this.menu.getMilitia().getOwner().getName().getString();
-        String modeName = switch (this.menu.getMilitia().getMilitiaMode()) {
-            case IDLE -> "Idle";
-            case GUARD -> "Guard";
-            case FOLLOW -> "Follow";
-            case PATROL -> "Patrol";
+        VillageMilitiaEntity militia = this.menu.getMilitia();
+        if (militia == null) {
+            return;
+        }
+        Component ownerName = militia.getOwner() == null
+            ? Component.translatable("gui.village_militia.no_owner")
+            : militia.getOwner().getDisplayName();
+        Component modeName = switch (militia.getMilitiaMode()) {
+            case IDLE -> Component.translatable("gui.village_militia.mode.idle");
+            case GUARD -> Component.translatable("gui.village_militia.mode.guard");
+            case FOLLOW -> Component.translatable("gui.village_militia.mode.follow");
+            case PATROL -> Component.translatable("gui.village_militia.mode.patrol");
         };
 
-        graphics.textRenderer().accept(105, 32, Component.literal("Owner: " + ownerName));
-        graphics.textRenderer().accept(105, 52, Component.literal("Mode: " + modeName));
+        graphics.textRenderer().accept(
+            105,
+            32,
+            Component.translatable("gui.village_militia.owner").append(": ").append(ownerName)
+        );
+        graphics.textRenderer().accept(
+            105,
+            52,
+            Component.translatable("gui.village_militia.mode").append(": ").append(modeName)
+        );
     }
 }

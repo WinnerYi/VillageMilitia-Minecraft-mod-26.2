@@ -126,7 +126,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         
         this.targetSelector.addGoal(2, new MilitiaProtectOwnerGoal(this));
         this.goalSelector.addGoal(2, new MilitiaReturnToGuardGoal(this, 0.4D));
-        this.goalSelector.addGoal(3, new MilitiaFollowOwnerGoal(this, 0.7D, 3.0F, 10.0F));
+        this.goalSelector.addGoal(3, new MilitiaFollowOwnerGoal(this, 0.7D, 10.0F, 3.0F));
         this.goalSelector.addGoal(4, new MilitiaAreaPatrolGoal(this, 0.5D));
         this.goalSelector.addGoal(4, new MoveThroughVillageGoal(this, 0.5D, false, 4, () -> false) {
             @Override
@@ -287,7 +287,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     @Override
     public void setChargingCrossbow(boolean isCharging) {
-        // this.entityData.set(IS_CHARGING_CROSSBOW, isCharging);
+        this.entityData.set(IS_CHARGING_CROSSBOW, isCharging);
     }
 
      @Override
@@ -327,7 +327,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
    
 
    
-    public boolean isFriendlyTarget(@javax.annotation.Nullable LivingEntity target) {
+    public static boolean isFriendlyEntity(@javax.annotation.Nullable LivingEntity target) {
         return target != null
             && (target instanceof IronGolem
             || target instanceof VillageDruidEntity
@@ -338,10 +338,17 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
             || target instanceof TamableAnimal tamable && tamable.isTame());
     }
 
+    public boolean isFriendlyTarget(@javax.annotation.Nullable LivingEntity target) {
+        return isFriendlyEntity(target);
+    }
+
     @Override
     public void setTarget(@javax.annotation.Nullable net.minecraft.world.entity.LivingEntity target) {
         if (this.isFriendlyTarget(target)) {
             return; 
+        }
+        if (target instanceof Player player && (player.isCreative() || player.isSpectator())) {
+            return;
         }
         super.setTarget(target); 
     }
@@ -480,8 +487,10 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
 
                 if (nextMode == MilitiaMode.IDLE) {
                     this.setOwner(null);
-                    ItemStack refund = new ItemStack(Items.EMERALD, 3);
-                    this.spawnAtLocation(serverLevel, refund);
+                    if (!player.getAbilities().instabuild) {
+                        ItemStack refund = new ItemStack(Items.EMERALD, 3);
+                        this.spawnAtLocation(serverLevel, refund);
+                    }
                 } else {
                     if (currentMode == MilitiaMode.IDLE) {
                         this.setOwner(player);
@@ -512,34 +521,37 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
         }
     }
 
-        if (hand == InteractionHand.MAIN_HAND && itemInHand.isEmpty() && player.getOffhandItem().isEmpty() && !player.isShiftKeyDown()
-            && player instanceof ServerPlayer serverPlayer) {
+        if (hand == InteractionHand.MAIN_HAND && itemInHand.isEmpty() && player.getOffhandItem().isEmpty() && !player.isShiftKeyDown()) {
             Player owner = this.getOwner();
             if (owner != null && owner != player) {
                 return InteractionResult.PASS;
             }
-
-            class MilitiaMenuProvider implements MenuProvider, IMenuProviderExtension {
-                @Override
-                public net.minecraft.world.inventory.AbstractContainerMenu createMenu(
-                    int containerId, net.minecraft.world.entity.player.Inventory playerInventory, Player menuPlayer) {
-                    return new MilitiaEquipmentMenu(containerId, playerInventory, VillageMilitiaEntity.this);
-                }
-
-                @Override
-                public Component getDisplayName() {
-                    return Component.translatable("container.village_militia.equipment");
-                }
-
-                @Override
-                public void writeClientSideData(net.minecraft.world.inventory.AbstractContainerMenu menu,
-                                                RegistryFriendlyByteBuf buffer) {
-                    buffer.writeVarInt(VillageMilitiaEntity.this.getId());
-                }
+            if (this.level().isClientSide()) {
+                return InteractionResult.SUCCESS;
             }
-            MenuProvider menuProvider = new MilitiaMenuProvider();
-            serverPlayer.openMenu(menuProvider);
-            return InteractionResult.SUCCESS_SERVER;
+            if (player instanceof ServerPlayer serverPlayer) {
+                class MilitiaMenuProvider implements MenuProvider, IMenuProviderExtension {
+                    @Override
+                    public net.minecraft.world.inventory.AbstractContainerMenu createMenu(
+                        int containerId, net.minecraft.world.entity.player.Inventory playerInventory, Player menuPlayer) {
+                        return new MilitiaEquipmentMenu(containerId, playerInventory, VillageMilitiaEntity.this);
+                    }
+
+                    @Override
+                    public Component getDisplayName() {
+                        return Component.translatable("container.village_militia.equipment");
+                    }
+
+                    @Override
+                    public void writeClientSideData(net.minecraft.world.inventory.AbstractContainerMenu menu,
+                                                    RegistryFriendlyByteBuf buffer) {
+                        buffer.writeVarInt(VillageMilitiaEntity.this.getId());
+                    }
+                }
+                MenuProvider menuProvider = new MilitiaMenuProvider();
+                serverPlayer.openMenu(menuProvider);
+                return InteractionResult.SUCCESS_SERVER;
+            }
         }
 
         return super.interact(player, hand, location);
