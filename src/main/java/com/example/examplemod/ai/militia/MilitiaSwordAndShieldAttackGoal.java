@@ -119,8 +119,8 @@ public class MilitiaSwordAndShieldAttackGoal extends Goal {
                     double strafeX = backZ;
                     double strafeZ = -backX;
 
-                    double backSpeed = 0.08D;
-                    double strafeSpeed = 0.08D;  
+                    double backSpeed = 0.065D;
+                    double strafeSpeed = 0.075D;  
 
                     double vecX = (backX * backSpeed) + (strafeX * strafeSpeed * this.strafeDirection);
                     double vecZ = (backZ * backSpeed) + (strafeZ * strafeSpeed * this.strafeDirection);
@@ -130,12 +130,13 @@ public class MilitiaSwordAndShieldAttackGoal extends Goal {
                 }
 
                
-                if (this.retreatTicks <= 3
+                if (this.retreatTicks == 3
                     && !this.mob.isShieldDisabled()
                     && !this.mob.isUsingItem()
-                    && this.mob.getOffhandItem().is(Items.SHIELD)) {
+                    && this.mob.getOffhandItem().is(Items.SHIELD)
+                    && this.mob.getRandom().nextFloat() < 0.65F) {
                     this.mob.startUsingItem(InteractionHand.OFF_HAND);
-                    this.shieldTicks = 10 + this.mob.getRandom().nextInt(20);; 
+                    this.shieldTicks = 10 + this.mob.getRandom().nextInt(16);
                 }
             }
 
@@ -185,13 +186,13 @@ public class MilitiaSwordAndShieldAttackGoal extends Goal {
                 ItemStack mainHand = this.mob.getMainHandItem();
 
                 if (mainHand.is(ItemTags.SWORDS)) {
-                    this.attackCooldown = 14; 
+                    this.attackCooldown = 18; 
                 } else if (mainHand.is(ItemTags.AXES)) {
-                    this.attackCooldown = 26; 
+                    this.attackCooldown = 30; 
                 } else if (mainHand.has(DataComponents.WEAPON)) {
-                    this.attackCooldown = 20; // 預設 1 秒
+                    this.attackCooldown = 23; // 預設 1.15 秒
                 } else {
-                    this.attackCooldown = 13;
+                    this.attackCooldown = 16;
                 }
                 
 
@@ -227,8 +228,8 @@ public class MilitiaSwordAndShieldAttackGoal extends Goal {
     private double getAttackReachSqr(LivingEntity target) {
        
         if (this.mob.getMainHandItem().has(DataComponents.KINETIC_WEAPON)) {
-            return  12.0D; 
+            return 10.5D; 
         }
-        return 7.5D; 
+        return 5.8D; 
     }
 }

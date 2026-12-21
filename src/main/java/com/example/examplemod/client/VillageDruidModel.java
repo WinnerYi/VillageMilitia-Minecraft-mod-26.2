@@ -21,6 +21,19 @@ public class VillageDruidModel extends IllagerModel<VillageDruidRenderer.MyRende
         super.setupAnim(state);
 
         if (!state.isCasting) {
+            if (state.isCelebrating) {
+                this.arms.visible = false;
+                this.rightArm.visible = true;
+                this.leftArm.visible = true;
+                float wave = Mth.sin(state.ageInTicks * 0.45F) * 0.25F;
+                this.rightArm.xRot = -2.5F;
+                this.leftArm.xRot = -2.5F;
+                this.rightArm.yRot = -0.2F;
+                this.leftArm.yRot = 0.2F;
+                this.rightArm.zRot = 0.25F + wave;
+                this.leftArm.zRot = -0.25F - wave;
+                return;
+            }
             this.arms.visible = true;
             this.rightArm.visible = false;
             this.leftArm.visible = false;
@@ -36,7 +49,7 @@ public class VillageDruidModel extends IllagerModel<VillageDruidRenderer.MyRende
         switch (state.spellType) {
             case 1 -> setupNatureBurst(pulse);
             case 2 -> setupNatureBurst(pulse);
-            case 4 -> setupHealingLight(pulse);
+            case 4, 6 -> setupHealingLight(pulse);
             case 5 -> setupNatureSummon(pulse);
             default -> setupThornBinding(pulse);
         }

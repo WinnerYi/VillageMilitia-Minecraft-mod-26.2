@@ -3,15 +3,23 @@ package com.example.examplemod.client;
 import com.example.examplemod.ExampleMod;
 import com.example.examplemod.entity.VillageMilitiaEntity;
 
+import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.monster.illager.IllagerModel;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
+import net.minecraft.client.renderer.entity.layers.CustomHeadLayer;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -30,6 +38,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.util.Mth;
 import net.minecraft.tags.ItemTags;
+import java.util.Map;
 
 
 public class VillageMilitiaRenderer extends MobRenderer<
@@ -42,6 +51,18 @@ public class VillageMilitiaRenderer extends MobRenderer<
         ExampleMod.MODID,
         "textures/entity/villager_militiaa.png"
     );
+    private static final Map<String, Identifier> BIOME_TEXTURES = Map.of(
+        "desert", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_desert.png"),
+        "snow", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_snow.png"),
+        "taiga", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_taiga.png"),
+        "savanna", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_savanna.png"),
+        "jungle", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_jungle.png"),
+        "swamp", Identifier.fromNamespaceAndPath(ExampleMod.MODID, "textures/entity/militia_swamp.png")
+    );
+    private static final Identifier CAPTAIN_CAPE_TEXTURE = Identifier.fromNamespaceAndPath(
+        ExampleMod.MODID,
+        "textures/entity/captain_cape.png"
+    );
 
     public VillageMilitiaRenderer(EntityRendererProvider.Context context) {
         super(
@@ -49,13 +70,19 @@ public class VillageMilitiaRenderer extends MobRenderer<
             new VillageMilitiaModel(context.bakeLayer(ModelLayers.VINDICATOR)),
             0.5F
         );
+        this.addLayer(new MilitiaCaptainCapeLayer(this));
         this.addLayer(new MilitiaItemInHandLayer(this));
         this.addLayer(new MilitiaBackWeaponLayer(this));
         this.addLayer(new MilitiaArmorLayer(this, context));
+        this.addLayer(new CustomHeadLayer<>(this, context.getModelSet(), context.getPlayerSkinRenderCache()));
     }
 
     public static class MyRenderState extends IllagerRenderState {
         public boolean isCelebrating = false;
+        public boolean isEatingFood = false;
+        public float eatingAnimTicks = 0.0F;
+        public boolean isCaptain = false;
+        public String biomeType = "plains";
         public boolean isHoldingCrossbow = false;
         public boolean isHoldingBow = false; 
         public boolean isChargingCrossbow = false;
@@ -87,6 +114,10 @@ public class VillageMilitiaRenderer extends MobRenderer<
             this.itemModelResolver
         );
         state.isCelebrating = entity.isCelebrating();
+        state.isEatingFood = entity.isEatingFood();
+        state.eatingAnimTicks = entity.getEatingAnimationTicks() + partialTick;
+        state.isCaptain = entity.getRank() == VillageMilitiaEntity.MilitiaRank.CAPTAIN;
+        state.biomeType = entity.getBiomeType();
         
      
         state.isRiding = entity.isPassenger();
@@ -110,6 +141,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
         state.hasTarget = entity.getTarget() != null && entity.getTarget().isAlive();
         state.isAggressive = entity.isAggressive() || state.hasTarget;
         state.isInCombat = state.isAggressive || state.hasTarget
+            || state.swingAnimation > 0.0F
             || entity.isMilitiaSwinging();
         state.renderMeleeWeaponOnBack = (mainHand.is(ItemTags.SWORDS)
             || mainHand.is(ItemTags.AXES)
@@ -117,6 +149,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
             && !state.isAggressive
             && !state.hasTarget
             && !state.isRiding
+            && state.swingAnimation <= 0.0F
             && !entity.isMilitiaSwinging();
         if (state.renderMeleeWeaponOnBack) {
             this.itemModelResolver.updateForLiving(
@@ -131,11 +164,26 @@ public class VillageMilitiaRenderer extends MobRenderer<
         }
         state.shouldCrossArms = !state.hasTarget
             && !state.isAggressive
+            && !state.isEatingFood
+            && !state.isCelebrating
+            && state.swingAnimation <= 0.0F
             && !entity.isMilitiaSwinging()
             && !state.isRiding
             && !state.isHoldingSpear
             && !state.isHoldingCrossbow
             && !state.isHoldingBow;
+
+        if (state.isEatingFood) {
+            ItemStack eatingFood = entity.getEatingFoodStack();
+            if (!eatingFood.isEmpty()) {
+                this.itemModelResolver.updateForLiving(
+                    state.leftHandItemState,
+                    eatingFood,
+                    ItemDisplayContext.THIRD_PERSON_LEFT_HAND,
+                    entity
+                );
+            }
+        }
 
         // ----------------------------------------------------
         // 雙手姿勢（ArmPose）分流控制
@@ -211,32 +259,25 @@ public class VillageMilitiaRenderer extends MobRenderer<
             else {
                 state.rightArmPose = HumanoidModel.ArmPose.SPEAR;
             }
-            state.armPose = state.swingAnimation > 0.0F
-                ? AbstractIllager.IllagerArmPose.ATTACKING
-                : AbstractIllager.IllagerArmPose.NEUTRAL;
+            state.armPose = AbstractIllager.IllagerArmPose.NEUTRAL;
         }
     
         else {
-            if (state.swingAnimation > 0.0F) {
-                state.rightArmPose = HumanoidModel.ArmPose.EMPTY;
-                state.leftArmPose = HumanoidModel.ArmPose.EMPTY;
-                state.armPose = AbstractIllager.IllagerArmPose.ATTACKING;
+            if ((mainHand.has(DataComponents.KINETIC_WEAPON) || mainHand.has(DataComponents.WEAPON))
+                && (state.isAggressive || state.swingAnimation > 0.0F)) {
+                state.rightArmPose = HumanoidModel.ArmPose.ITEM;
             } else {
-                if ((mainHand.has(DataComponents.KINETIC_WEAPON) || mainHand.has(DataComponents.WEAPON)) && state.isAggressive) {
-                    state.rightArmPose = HumanoidModel.ArmPose.ITEM;
-                } else {
-                    state.rightArmPose = HumanoidModel.ArmPose.EMPTY;
-                }
-
-                if (state.isBlocking) {
-                    state.leftArmPose = HumanoidModel.ArmPose.BLOCK;
-                } else {
-                    state.leftArmPose = HumanoidModel.ArmPose.EMPTY;
-                }
-                state.armPose = state.shouldCrossArms
-                    ? AbstractIllager.IllagerArmPose.CROSSED
-                    : AbstractIllager.IllagerArmPose.NEUTRAL;
+                state.rightArmPose = HumanoidModel.ArmPose.EMPTY;
             }
+
+            if (state.isBlocking) {
+                state.leftArmPose = HumanoidModel.ArmPose.BLOCK;
+            } else {
+                state.leftArmPose = HumanoidModel.ArmPose.EMPTY;
+            }
+            state.armPose = (state.shouldCrossArms && state.swingAnimation <= 0.0F)
+                ? AbstractIllager.IllagerArmPose.CROSSED
+                : AbstractIllager.IllagerArmPose.NEUTRAL;
         }
 
         if (!state.shouldCrossArms
@@ -252,7 +293,10 @@ public class VillageMilitiaRenderer extends MobRenderer<
 
     @Override
     public Identifier getTextureLocation(MyRenderState state) {
-        return TEXTURE;
+        if (state.biomeType == null) {
+            return TEXTURE;
+        }
+        return BIOME_TEXTURES.getOrDefault(state.biomeType, TEXTURE);
     }
 
     private static final class MilitiaArmorLayer
@@ -378,6 +422,81 @@ public class VillageMilitiaRenderer extends MobRenderer<
         }
     }
 
+    private static final class MilitiaCaptainCapeLayer
+        extends RenderLayer<MyRenderState, IllagerModel<MyRenderState>> {
+        private final CaptainCapeModel capeModel;
+
+        private MilitiaCaptainCapeLayer(VillageMilitiaRenderer renderer) {
+            super(renderer);
+            this.capeModel = new CaptainCapeModel(CaptainCapeModel.createLayer().bakeRoot());
+        }
+
+        @Override
+        public void submit(
+            PoseStack poseStack,
+            SubmitNodeCollector collector,
+            int packedLight,
+            MyRenderState state,
+            float yRot,
+            float xRot
+        ) {
+            if (state.isInvisible || !state.isCaptain) {
+                return;
+            }
+            poseStack.pushPose();
+            if (!state.chestEquipment.isEmpty()) {
+                poseStack.translate(0.0F, -0.02F, 0.06F);
+            }
+            collector.submitModel(
+                this.capeModel,
+                state,
+                poseStack,
+                RenderTypes.entitySolid(CAPTAIN_CAPE_TEXTURE),
+                packedLight,
+                OverlayTexture.NO_OVERLAY,
+                state.outlineColor
+            );
+            poseStack.popPose();
+        }
+    }
+
+    private static final class CaptainCapeModel extends EntityModel<MyRenderState> {
+        private final ModelPart cape;
+
+        private CaptainCapeModel(ModelPart root) {
+            super(root);
+            this.cape = root.getChild("cape");
+        }
+
+        private static LayerDefinition createLayer() {
+            MeshDefinition mesh = new MeshDefinition();
+            PartDefinition root = mesh.getRoot();
+            root.addOrReplaceChild(
+                "cape",
+                CubeListBuilder.create().texOffs(0, 0).addBox(-5.0F, 0.0F, 0.0F, 10.0F, 16.0F, 1.0F),
+                PartPose.offset(0.0F, 0.5F, 3.2F)
+            );
+            return LayerDefinition.create(mesh, 64, 32);
+        }
+
+        @Override
+        public void setupAnim(MyRenderState state) {
+            super.setupAnim(state);
+            float walkBillow = Mth.clamp(state.walkAnimationSpeed, 0.0F, 1.0F) * 0.48F;
+            float idleFlutter = Mth.sin(state.ageInTicks * 0.12F) * 0.04F;
+            float baseTilt = 0.14F + walkBillow + idleFlutter;
+            if (state.isRiding) {
+                baseTilt += 0.25F;
+            }
+            if (state.isCrouching && !state.isRiding) {
+                this.cape.y = 3.5F;
+                baseTilt += 0.35F;
+            }
+            this.cape.xRot = baseTilt;
+            this.cape.yRot = Mth.sin(state.walkAnimationPos * 0.6662F) * state.walkAnimationSpeed * 0.08F;
+        }
+    }
+
     private static final class MilitiaBackWeaponLayer
         extends RenderLayer<MyRenderState, IllagerModel<MyRenderState>> {
         private MilitiaBackWeaponLayer(VillageMilitiaRenderer renderer) {
@@ -398,7 +517,14 @@ public class VillageMilitiaRenderer extends MobRenderer<
             }
 
             poseStack.pushPose();
-            poseStack.translate(0.0F, 0.15F, 0.3F);
+            float zOffset = 0.22F;
+            if (!state.chestEquipment.isEmpty()) {
+                zOffset += 0.03F;
+            }
+            if (state.isCaptain) {
+                zOffset += 0.04F;
+            }
+            poseStack.translate(0.0F, 0.15F, zOffset);
             poseStack.rotateDegrees(Axis.YP, 90.0F);
             poseStack.scale(0.8F, 0.8F, 0.8F);
             state.backWeaponState.submit(

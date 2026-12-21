@@ -59,8 +59,10 @@ public class DruidSpellGoal extends Goal {
     private int castTicks;
     private int cooldownTicks;
     private int summonCooldownTicks;
+    private int blessingCooldownTicks;
     private int noTargetTicks;
     private int idleCompanionTicks;
+    private boolean isCoverBinding;
     private LivingEntity spellTarget;
     private SpellType spellType;
 
@@ -70,7 +72,8 @@ public class DruidSpellGoal extends Goal {
         ARCANE_RAY,
         POISON_BLOOM,
         HEALING_LIGHT,
-        NATURE_SUMMON
+        NATURE_SUMMON,
+        NATURE_BLESSING
     }
 
     public DruidSpellGoal(VillageDruidEntity druid) {
@@ -97,10 +100,14 @@ public class DruidSpellGoal extends Goal {
         if (this.summonCooldownTicks > 0) {
             this.summonCooldownTicks--;
         }
+        if (this.blessingCooldownTicks > 0) {
+            this.blessingCooldownTicks--;
+        }
 
         if (this.cooldownTicks > 0) {
             return false;
         }
+        this.isCoverBinding = false;
 
         LivingEntity target = this.druid.getTarget();
         if (target != null
@@ -126,6 +133,25 @@ public class DruidSpellGoal extends Goal {
                 this.spellTarget = criticalAlly;
                 this.spellType = SpellType.HEALING_LIGHT;
                 return true;
+            }
+
+            // 默契連動 A：優先束縛追擊殘血/進食/破盾民兵的敵人，掩護隊友撤退
+            LivingEntity coverThreat = this.findEnemyThreateningVulnerableMilitia();
+            if (coverThreat != null) {
+                this.spellTarget = coverThreat;
+                this.spellType = SpellType.THORN_BINDING;
+                this.isCoverBinding = true;
+                return true;
+            }
+
+            // 默契連動 B：幫前線激戰中的民兵施加「自然祝福」
+            if (this.blessingCooldownTicks <= 0) {
+                VillageMilitiaEntity frontlineMilitia = this.findCombatMilitiaForBlessing();
+                if (frontlineMilitia != null) {
+                    this.spellTarget = frontlineMilitia;
+                    this.spellType = SpellType.NATURE_BLESSING;
+                    return true;
+                }
             }
         }
 
@@ -219,6 +245,9 @@ public class DruidSpellGoal extends Goal {
                     SUMMON_COOLDOWN_MAX + 1
                 );
                 this.cooldownTicks = 20;
+            } else if (this.spellType == SpellType.NATURE_BLESSING) {
+                this.blessingCooldownTicks = ThreadLocalRandom.current().nextInt(180, 260);
+                this.cooldownTicks = 24;
             } else {
                 this.cooldownTicks = this.getCooldownTicks();
             }
@@ -233,6 +262,7 @@ public class DruidSpellGoal extends Goal {
         this.druid.getNavigation().stop();
         this.spellTarget = null;
         this.spellType = null;
+        this.isCoverBinding = false;
     }
 
     private void castSpell(LivingEntity target) {
@@ -241,10 +271,18 @@ public class DruidSpellGoal extends Goal {
             return;
         }
 
+        if (this.spellType == SpellType.NATURE_BLESSING) {
+            this.castNatureBlessing(target);
+            return;
+        }
+
         if (this.spellType == SpellType.HEALING_LIGHT) {
             target.heal(5.0F);
             target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 0));
             this.druid.playSound(SoundEvents.PLAYER_LEVELUP, 0.8F, 1.35F);
+            if (target != this.druid) {
+                this.sendParticleBeam(target, ParticleTypes.CHERRY_LEAVES, 16);
+            }
             this.sendParticles(target, ParticleTypes.HEART, 10);
             this.sendParticles(target, ParticleTypes.CHERRY_LEAVES, 10);
             return;
@@ -256,8 +294,14 @@ public class DruidSpellGoal extends Goal {
 
         if (this.spellType == SpellType.THORN_BINDING) {
             target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 4.0F);
-            target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 120, 1));
+            int slowDuration = this.isCoverBinding ? 140 : 120;
+            int slowAmplifier = this.isCoverBinding ? 2 : 1;
+            target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, slowDuration, slowAmplifier));
+            if (this.isCoverBinding) {
+                target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 0));
+            }
             this.druid.playSound(SoundEvents.EVOKER_FANGS_ATTACK, 1.0F, 1.15F);
+            this.sendThornSpiral(serverLevel, target);
             this.sendParticles(target, ParticleTypes.CRIT, 18);
             this.sendParticles(target, ParticleTypes.FALLING_SPORE_BLOSSOM, 12);
             return;
@@ -267,6 +311,7 @@ public class DruidSpellGoal extends Goal {
             target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 6.0F);
             target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 100, 0));
             this.druid.playSound(SoundEvents.AMETHYST_BLOCK_RESONATE, 1.2F, 1.4F);
+            this.sendParticleBeam(target, ParticleTypes.END_ROD, 24);
             this.sendParticles(target, ParticleTypes.END_ROD, 18);
             this.sendParticles(target, ParticleTypes.ENCHANTED_HIT, 10);
             return;
@@ -295,8 +340,119 @@ public class DruidSpellGoal extends Goal {
         this.sendParticles(target, ParticleTypes.ENCHANTED_HIT, 16);
     }
 
+    private void castNatureBlessing(LivingEntity primaryTarget) {
+        AABB splashArea = primaryTarget.getBoundingBox().inflate(4.5D);
+        List<VillageMilitiaEntity> militias = this.druid.level().getEntitiesOfClass(
+            VillageMilitiaEntity.class,
+            splashArea,
+            LivingEntity::isAlive
+        );
+        if (primaryTarget instanceof VillageMilitiaEntity primaryMilitia && !militias.contains(primaryMilitia)) {
+            militias.add(primaryMilitia);
+        }
+
+        for (VillageMilitiaEntity militia : militias) {
+            militia.addEffect(new MobEffectInstance(MobEffects.SPEED, 120, 0));
+            militia.addEffect(new MobEffectInstance(MobEffects.STRENGTH, 80, 0));
+            militia.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 100, 0));
+            militia.applyDruidBlessing(120);
+            this.sendParticles(militia, ParticleTypes.HAPPY_VILLAGER, 10);
+            this.sendParticles(militia, JUNGLE_LEAVES, 16);
+        }
+
+        this.sendParticleBeam(primaryTarget, ParticleTypes.HAPPY_VILLAGER, 18);
+        this.druid.playSound(SoundEvents.ENCHANTMENT_TABLE_USE, 0.9F, 1.25F);
+    }
+
+    private LivingEntity findEnemyThreateningVulnerableMilitia() {
+        AABB searchArea = this.druid.getBoundingBox().inflate(MAX_RANGE);
+        List<VillageMilitiaEntity> vulnerableMilitias = this.druid.level().getEntitiesOfClass(
+            VillageMilitiaEntity.class,
+            searchArea,
+            VillageMilitiaEntity::isVulnerableForDruidCover
+        );
+        if (vulnerableMilitias.isEmpty()) {
+            return null;
+        }
+
+        LivingEntity bestThreat = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (VillageMilitiaEntity militia : vulnerableMilitias) {
+            List<Monster> nearbyEnemies = this.druid.level().getEntitiesOfClass(
+                Monster.class,
+                militia.getBoundingBox().inflate(7.0D),
+                enemy -> enemy.isAlive()
+                    && !enemy.hasEffect(MobEffects.SLOWNESS)
+                    && this.druid.distanceTo(enemy) <= MAX_RANGE
+                    && this.druid.hasLineOfSight(enemy)
+            );
+            for (Monster enemy : nearbyEnemies) {
+                boolean targetingMilitia = enemy.getTarget() == militia;
+                double distSq = enemy.distanceToSqr(militia) * (targetingMilitia ? 0.5D : 1.0D);
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq;
+                    bestThreat = enemy;
+                }
+            }
+        }
+        return bestThreat;
+    }
+
+    private VillageMilitiaEntity findCombatMilitiaForBlessing() {
+        AABB searchArea = this.druid.getBoundingBox().inflate(MAX_RANGE);
+        List<VillageMilitiaEntity> militias = this.druid.level().getEntitiesOfClass(
+            VillageMilitiaEntity.class,
+            searchArea,
+            militia -> militia.isAlive()
+                && !militia.isBlessed()
+                && militia.getTarget() != null
+                && militia.getTarget().isAlive()
+                && this.druid.hasLineOfSight(militia)
+        );
+        if (militias.isEmpty()) {
+            return null;
+        }
+        militias.sort((a, b) -> Double.compare(this.druid.distanceToSqr(a), this.druid.distanceToSqr(b)));
+        return militias.get(0);
+    }
+
+    private void sendParticleBeam(LivingEntity target, ParticleOptions particle, int steps) {
+        if (!(this.druid.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        Vec3 start = new Vec3(this.druid.getX(), this.druid.getEyeY() - 0.15D, this.druid.getZ());
+        Vec3 end = new Vec3(target.getX(), target.getY(0.55D), target.getZ());
+        for (int i = 1; i <= steps; i++) {
+            double t = (double) i / (double) steps;
+            double x = start.x + (end.x - start.x) * t;
+            double y = start.y + (end.y - start.y) * t;
+            double z = start.z + (end.z - start.z) * t;
+            serverLevel.sendParticles(particle, x, y, z, 1, 0.03D, 0.03D, 0.03D, 0.0D);
+        }
+    }
+
+    private void sendThornSpiral(ServerLevel serverLevel, LivingEntity target) {
+        double radius = Math.max(0.55D, target.getBbWidth() * 0.75D);
+        for (int i = 0; i < 24; i++) {
+            double angle = i * 0.65D;
+            double y = target.getY() + (i / 24.0D) * target.getBbHeight();
+            serverLevel.sendParticles(
+                JUNGLE_LEAVES,
+                target.getX() + Math.cos(angle) * radius,
+                y,
+                target.getZ() + Math.sin(angle) * radius,
+                1,
+                0.02D,
+                0.02D,
+                0.02D,
+                0.0D
+            );
+        }
+    }
+
     private void updateCastingMovement(LivingEntity target) {
-        if (this.spellType == SpellType.HEALING_LIGHT && target == this.druid) {
+        if ((this.spellType == SpellType.HEALING_LIGHT && target == this.druid)
+            || this.spellType == SpellType.NATURE_BLESSING) {
             this.druid.getNavigation().stop();
             return;
         }
@@ -732,6 +888,7 @@ public class DruidSpellGoal extends Goal {
             case POISON_BLOOM -> ParticleTypes.CRIMSON_SPORE;
             case HEALING_LIGHT -> ParticleTypes.CHERRY_LEAVES;
             case NATURE_SUMMON -> JUNGLE_LEAVES;
+            case NATURE_BLESSING -> ParticleTypes.HAPPY_VILLAGER;
             case null -> ParticleTypes.WITCH;
         };
     }
@@ -744,6 +901,7 @@ public class DruidSpellGoal extends Goal {
             case POISON_BLOOM -> ThreadLocalRandom.current().nextInt(28, 43);
             case HEALING_LIGHT -> ThreadLocalRandom.current().nextInt(70, 101);
             case NATURE_SUMMON -> ThreadLocalRandom.current().nextInt(800, 1001);
+            case NATURE_BLESSING -> ThreadLocalRandom.current().nextInt(40, 60);
             case null -> 100;
         };
     }
