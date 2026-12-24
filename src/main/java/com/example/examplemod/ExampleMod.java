@@ -43,7 +43,7 @@ public class ExampleMod {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MODID);
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
-        DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MODID);
+        DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, MODID);
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> SUMMONED_IDLE_COMPANION =
         ATTACHMENT_TYPES.register(
             "summoned_idle_companion",
@@ -64,14 +64,14 @@ public class ExampleMod {
     public static final net.neoforged.neoforge.registries.DeferredItem<net.minecraft.world.item.SpawnEggItem> MILITIA_SPAWN_EGG = 
         ITEMS.registerItem("militia_spawn_egg",
             properties -> new net.minecraft.world.item.SpawnEggItem(
-                properties.spawnEgg(ModEntities.VILLAGE_MILITIA.get())
+                properties.spawns(ModEntities.VILLAGE_MILITIA.get())
             )
     );
 
     public static final net.neoforged.neoforge.registries.DeferredItem<net.minecraft.world.item.SpawnEggItem> DRUID_SPAWN_EGG =
         ITEMS.registerItem("druid_spawn_egg",
             properties -> new net.minecraft.world.item.SpawnEggItem(
-                properties.spawnEgg(ModEntities.VILLAGE_DRUID.get())
+                properties.spawns(ModEntities.VILLAGE_DRUID.get())
             )
     );
 

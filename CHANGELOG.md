@@ -1,6 +1,6 @@
 # Changelog — Village Militia v2.4.0
 
-**Target:** Minecraft `26.3.x` | NeoForge `26.3+`
+**Target:** Minecraft `26.4.x` (`26.4` / `26.4.1`) | NeoForge `26.4+`
 
 ---
 
@@ -42,6 +42,7 @@
 ---
 
 ## Bug Fixes & Compatibility
+- **Minecraft 26.4 / NeoForge 26.4 Support:** Ported client registries (`DependentDeferredRegister`), container slots (`Slot.Section`), GUI rendering (`GuiPipeline` & `EntityPortraitWidget`), and spawn egg registration to Minecraft `26.4.x` / NeoForge `26.4.1.5-beta`.
 - **Multiplayer Ownership Security:** Switched Militia and Druid ownership checks to UUID-based `EntityReference` matching so offline or cross-dimension owners' units cannot be accessed, dismissed, looted, or bell-rallied by other players.
 - **Mounted Cavalry Suffocation Fix:** Added 3-block headroom checks to bell rallies and horse mounting, plus automatic dismount protection if a mounted Militia starts suffocating in blocks.
 - **NeoForge 26.3 Compatibility:** Removed unused `ModConfig.Type.LOCAL` registration that caused a `NoSuchFieldError` crash on older NeoForge `26.3.0.x` builds.

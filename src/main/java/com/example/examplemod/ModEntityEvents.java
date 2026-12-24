@@ -156,7 +156,7 @@ public class ModEntityEvents {
     private static void tryNaturalVillageSpawn(ServerLevel serverLevel, Villager villager) {
         BlockPos pos = villager.blockPosition();
         boolean inVillage = serverLevel.isVillage(pos)
-            || serverLevel.structureManager().getStructureWithPieceAt(pos, StructureTags.VILLAGE).isValid();
+            || serverLevel.structureManager().getStructureWithPieceAt(pos, StructureTags.VILLAGE) != null;
         if (!inVillage) {
             return;
         }

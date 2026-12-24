@@ -49,12 +49,13 @@ public class DruidCommandMenu extends AbstractContainerMenu {
                     playerInventory,
                     column + row * 9 + 9,
                     8 + column * 18,
-                    84 + row * 18
+                    84 + row * 18,
+                    Slot.Section.INVENTORY
                 ));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(playerInventory, column, 8 + column * 18, 142));
+            this.addSlot(new Slot(playerInventory, column, 8 + column * 18, 142, Slot.Section.HOTBAR));
         }
     }
 
@@ -170,7 +171,7 @@ public class DruidCommandMenu extends AbstractContainerMenu {
             int x,
             int y
         ) {
-            super(new HandContainer(druid, equipmentSlot), 0, x, y);
+            super(new HandContainer(druid, equipmentSlot), 0, x, y, Slot.Section.EQUIPMENT);
             this.druid = druid;
             this.viewer = viewer;
             this.equipmentSlot = equipmentSlot;

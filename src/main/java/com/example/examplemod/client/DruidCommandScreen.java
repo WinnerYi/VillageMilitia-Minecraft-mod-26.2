@@ -3,11 +3,11 @@ package com.example.examplemod.client;
 import com.example.examplemod.entity.VillageDruidEntity;
 import com.example.examplemod.menu.DruidCommandMenu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
@@ -123,39 +123,39 @@ public class DruidCommandScreen extends AbstractContainerScreen<DruidCommandMenu
         VillageDruidEntity.DruidMode currentMode = druid.getDruidMode();
 
         if (this.hireButton != null) {
-            this.hireButton.visible = !isHired;
+            this.hireButton.setVisible(!isHired);
             this.hireButton.active = !isHired;
         }
         if (this.idleButton != null) {
-            this.idleButton.visible = isHired;
+            this.idleButton.setVisible(isHired);
             this.idleButton.active = isHired && currentMode != VillageDruidEntity.DruidMode.IDLE;
         }
         if (this.followButton != null) {
-            this.followButton.visible = isHired;
+            this.followButton.setVisible(isHired);
             this.followButton.active = isHired && currentMode != VillageDruidEntity.DruidMode.FOLLOW;
         }
         if (this.guardButton != null) {
-            this.guardButton.visible = isHired;
+            this.guardButton.setVisible(isHired);
             this.guardButton.active = isHired && currentMode != VillageDruidEntity.DruidMode.GUARD;
         }
         if (this.patrolButton != null) {
-            this.patrolButton.visible = isHired;
+            this.patrolButton.setVisible(isHired);
             this.patrolButton.active = isHired && currentMode != VillageDruidEntity.DruidMode.PATROL;
         }
         if (this.summonButton != null) {
-            this.summonButton.visible = isHired;
+            this.summonButton.setVisible(isHired);
             this.summonButton.active = isHired;
             this.summonButton.setMessage(Component.translatable(
                 druid.isAllowSummon() ? "gui.village_militia.druid.summon.on" : "gui.village_militia.druid.summon.off"
             ));
         }
         if (this.dismissButton != null) {
-            this.dismissButton.visible = isHired;
+            this.dismissButton.setVisible(isHired);
             this.dismissButton.active = isHired;
         }
         if (this.promoteButton != null) {
             boolean canPromote = isHired && druid.canPromoteToElder();
-            this.promoteButton.visible = canPromote;
+            this.promoteButton.setVisible(canPromote);
             this.promoteButton.active = canPromote;
             if (canPromote) {
                 this.promoteButton.setMessage(Component.translatable(
@@ -167,17 +167,18 @@ public class DruidCommandScreen extends AbstractContainerScreen<DruidCommandMenu
     }
 
     private void drawSlotBox(GuiGraphicsExtractor graphics, int x, int y) {
-        graphics.fill(RenderPipelines.GUI, x - 1, y - 1, x + 17, y, 0xFF373737);
-        graphics.fill(RenderPipelines.GUI, x - 1, y - 1, x, y + 17, 0xFF373737);
-        graphics.fill(RenderPipelines.GUI, x, y + 16, x + 17, y + 17, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, x + 16, y, x + 17, y + 17, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, x, y, x + 16, y + 16, 0xFF8B8B8B);
+        graphics.fill(GuiPipeline.DEFAULT, x - 1, y - 1, x + 17, y, 0xFF373737);
+        graphics.fill(GuiPipeline.DEFAULT, x - 1, y - 1, x, y + 17, 0xFF373737);
+        graphics.fill(GuiPipeline.DEFAULT, x, y + 16, x + 17, y + 17, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, x + 16, y, x + 17, y + 17, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, x, y, x + 16, y + 16, 0xFF8B8B8B);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        super.extractBackground(graphics);
         graphics.blit(
-            RenderPipelines.GUI_TEXTURED,
+            GuiPipeline.TEXTURED,
             INVENTORY_TEXTURE,
             this.leftPos,
             this.topPos,
@@ -190,7 +191,7 @@ public class DruidCommandScreen extends AbstractContainerScreen<DruidCommandMenu
         );
         // Clean top backdrop covering vanilla armor/crafting grid while keeping bottom player inventory
         graphics.fill(
-            RenderPipelines.GUI,
+            GuiPipeline.DEFAULT,
             this.leftPos + 7,
             this.topPos + 7,
             this.leftPos + 169,
@@ -203,10 +204,10 @@ public class DruidCommandScreen extends AbstractContainerScreen<DruidCommandMenu
         int boxTop = this.topPos + 8;
         int boxRight = this.leftPos + 62;
         int boxBottom = this.topPos + 78;
-        graphics.fill(RenderPipelines.GUI, boxLeft - 1, boxTop - 1, boxRight + 1, boxBottom + 1, 0xFF373737);
-        graphics.fill(RenderPipelines.GUI, boxLeft, boxBottom, boxRight + 1, boxBottom + 1, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, boxRight, boxTop, boxRight + 1, boxBottom + 1, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, boxLeft, boxTop, boxRight, boxBottom, 0xFF000000);
+        graphics.fill(GuiPipeline.DEFAULT, boxLeft - 1, boxTop - 1, boxRight + 1, boxBottom + 1, 0xFF373737);
+        graphics.fill(GuiPipeline.DEFAULT, boxLeft, boxBottom, boxRight + 1, boxBottom + 1, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, boxRight, boxTop, boxRight + 1, boxBottom + 1, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, boxLeft, boxTop, boxRight, boxBottom, 0xFF000000);
 
         // Crisp vanilla-style slot boxes for Mainhand (70, 22) and Offhand (70, 48)
         this.drawSlotBox(graphics, this.leftPos + 70, this.topPos + 22);
@@ -214,23 +215,21 @@ public class DruidCommandScreen extends AbstractContainerScreen<DruidCommandMenu
 
         VillageDruidEntity druid = this.menu.getDruid();
         if (druid != null) {
-            InventoryScreen.extractEntityInInventoryFollowsMouse(
+            EntityPortraitWidget.extractEntityInInventoryFollowsMouse(
                 graphics,
                 boxLeft,
                 boxTop,
                 boxRight,
                 boxBottom,
-                30,
+                30.0F,
                 0.0625F,
-                mouseX,
-                mouseY,
                 druid
             );
         }
     }
 
     @Override
-    public void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor graphics) {
         VillageDruidEntity druid = this.menu.getDruid();
         if (druid == null) {
             return;

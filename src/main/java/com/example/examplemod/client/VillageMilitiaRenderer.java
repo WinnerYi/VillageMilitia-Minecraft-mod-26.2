@@ -489,7 +489,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
         @Override
         public void setupAnim(MyRenderState state) {
             super.setupAnim(state);
-            float walkBillow = Mth.clamp(state.walkAnimationSpeed, 0.0F, 1.0F) * 0.48F;
+            float walkBillow = Math.clamp(state.walkAnimationSpeed, 0.0F, 1.0F) * 0.48F;
             float idleFlutter = Mth.sin(state.ageInTicks * 0.12F) * 0.04F;
             float baseTilt = 0.14F + walkBillow + idleFlutter;
             if (state.isRiding) {

@@ -5,23 +5,24 @@ import com.example.examplemod.ModEntities;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
 
 @Mod(value = ExampleMod.MODID, dist = Dist.CLIENT)
 public class VillageMilitiaClient {
+    private static final DependentDeferredRegister.EntityRenderers ENTITY_RENDERERS =
+        DependentDeferredRegister.createEntityRenderers(ExampleMod.MODID);
+    private static final DependentDeferredRegister.MenuScreen MENU_SCREENS =
+        DependentDeferredRegister.createMenuScreens(ExampleMod.MODID);
+
+    static {
+        ENTITY_RENDERERS.registerRenderer(ModEntities.VILLAGE_MILITIA, VillageMilitiaRenderer::new);
+        ENTITY_RENDERERS.registerRenderer(ModEntities.VILLAGE_DRUID, VillageDruidRenderer::new);
+        MENU_SCREENS.registerScreen(ExampleMod.MILITIA_EQUIPMENT_MENU, MilitiaEquipmentScreen::new);
+        MENU_SCREENS.registerScreen(ExampleMod.DRUID_COMMAND_MENU, DruidCommandScreen::new);
+    }
+
     public VillageMilitiaClient(IEventBus modEventBus) {
-        modEventBus.addListener(this::registerRenderers);
-        modEventBus.addListener(this::registerMenuScreens);
-    }
-
-    private void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(ModEntities.VILLAGE_MILITIA.get(), VillageMilitiaRenderer::new);
-        event.registerEntityRenderer(ModEntities.VILLAGE_DRUID.get(), VillageDruidRenderer::new);
-    }
-
-    private void registerMenuScreens(RegisterMenuScreensEvent event) {
-        event.register(ExampleMod.MILITIA_EQUIPMENT_MENU.get(), MilitiaEquipmentScreen::new);
-        event.register(ExampleMod.DRUID_COMMAND_MENU.get(), DruidCommandScreen::new);
+        ENTITY_RENDERERS.register(modEventBus);
+        MENU_SCREENS.register(modEventBus);
     }
 }

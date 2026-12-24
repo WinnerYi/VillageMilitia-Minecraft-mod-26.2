@@ -319,7 +319,11 @@ public class DruidSpellGoal extends Goal {
             target.hurtServer(serverLevel, this.druid.damageSources().indirectMagic(this.druid, this.druid), 2.0F);
             target.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 0));
             target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 1));
-            this.druid.playSound(SoundEvents.SPORE_BLOSSOM_STEP, 1.0F, 0.7F);
+            this.druid.playSound(
+                SoundEvents.SPORE_BLOSSOM.stepSound().map(net.minecraft.core.Holder::value).orElse(SoundEvents.WITCH_THROW),
+                1.0F,
+                0.7F
+            );
             this.sendParticles(target, ParticleTypes.CRIMSON_SPORE, 20);
             this.sendParticles(target, ParticleTypes.POOF, 8);
             return;

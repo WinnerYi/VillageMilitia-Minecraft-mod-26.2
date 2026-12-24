@@ -59,11 +59,11 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 this.addSlot(new Slot(playerInventory, column + row * 9 + 9,
-                    8 + column * 18, 84 + row * 18));
+                    8 + column * 18, 84 + row * 18, Slot.Section.INVENTORY));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(playerInventory, column, 8 + column * 18, 142));
+            this.addSlot(new Slot(playerInventory, column, 8 + column * 18, 142, Slot.Section.HOTBAR));
         }
     }
 
@@ -172,7 +172,13 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         private final Player viewer;
 
         private RationSlotAdapter(@Nullable VillageMilitiaEntity militia, Player viewer, int x, int y) {
-            super(militia != null ? militia.getInventory() : new net.minecraft.world.SimpleContainer(1), 0, x, y);
+            super(
+                militia != null ? militia.getInventory() : new net.minecraft.world.SimpleContainer(1),
+                0,
+                x,
+                y,
+                Slot.Section.CONTAINER
+            );
             this.militia = militia;
             this.viewer = viewer;
         }
@@ -202,7 +208,7 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         private final EquipmentSlot equipmentSlot;
 
         private EquipmentSlotAdapter(@Nullable VillageMilitiaEntity militia, Player viewer, EquipmentSlot equipmentSlot, int x, int y) {
-            super(new EquipmentContainer(militia, equipmentSlot), 0, x, y);
+            super(new EquipmentContainer(militia, equipmentSlot), 0, x, y, Slot.Section.EQUIPMENT);
             this.militia = militia;
             this.viewer = viewer;
             this.equipmentSlot = equipmentSlot;

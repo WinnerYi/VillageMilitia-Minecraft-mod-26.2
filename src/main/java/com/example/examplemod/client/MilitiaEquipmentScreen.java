@@ -3,11 +3,11 @@ package com.example.examplemod.client;
 import com.example.examplemod.entity.VillageMilitiaEntity;
 import com.example.examplemod.menu.MilitiaEquipmentMenu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
@@ -123,39 +123,39 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
         VillageMilitiaEntity.MilitiaMode currentMode = militia.getMilitiaMode();
 
         if (this.hireButton != null) {
-            this.hireButton.visible = !isHired;
+            this.hireButton.setVisible(!isHired);
             this.hireButton.active = !isHired;
         }
         if (this.idleButton != null) {
-            this.idleButton.visible = isHired;
+            this.idleButton.setVisible(isHired);
             this.idleButton.active = isHired && currentMode != VillageMilitiaEntity.MilitiaMode.IDLE;
         }
         if (this.followButton != null) {
-            this.followButton.visible = isHired;
+            this.followButton.setVisible(isHired);
             this.followButton.active = isHired && currentMode != VillageMilitiaEntity.MilitiaMode.FOLLOW;
         }
         if (this.guardButton != null) {
-            this.guardButton.visible = isHired;
+            this.guardButton.setVisible(isHired);
             this.guardButton.active = isHired && currentMode != VillageMilitiaEntity.MilitiaMode.GUARD;
         }
         if (this.patrolButton != null) {
-            this.patrolButton.visible = isHired;
+            this.patrolButton.setVisible(isHired);
             this.patrolButton.active = isHired && currentMode != VillageMilitiaEntity.MilitiaMode.PATROL;
         }
         if (this.mountButton != null) {
-            this.mountButton.visible = isHired;
+            this.mountButton.setVisible(isHired);
             this.mountButton.active = isHired;
             this.mountButton.setMessage(Component.translatable(
                 militia.isAllowMounting() ? "gui.village_militia.mount.on" : "gui.village_militia.mount.off"
             ));
         }
         if (this.dismissButton != null) {
-            this.dismissButton.visible = isHired;
+            this.dismissButton.setVisible(isHired);
             this.dismissButton.active = isHired;
         }
         if (this.promoteButton != null) {
             boolean canPromote = isHired && militia.canPromoteToCaptain();
-            this.promoteButton.visible = canPromote;
+            this.promoteButton.setVisible(canPromote);
             this.promoteButton.active = canPromote;
             if (canPromote) {
                 this.promoteButton.setMessage(Component.translatable(
@@ -167,17 +167,18 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
     }
 
     private void drawSlotBox(GuiGraphicsExtractor graphics, int x, int y) {
-        graphics.fill(RenderPipelines.GUI, x - 1, y - 1, x + 17, y, 0xFF373737);
-        graphics.fill(RenderPipelines.GUI, x - 1, y - 1, x, y + 17, 0xFF373737);
-        graphics.fill(RenderPipelines.GUI, x, y + 16, x + 17, y + 17, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, x + 16, y, x + 17, y + 17, 0xFFFFFFFF);
-        graphics.fill(RenderPipelines.GUI, x, y, x + 16, y + 16, 0xFF8B8B8B);
+        graphics.fill(GuiPipeline.DEFAULT, x - 1, y - 1, x + 17, y, 0xFF373737);
+        graphics.fill(GuiPipeline.DEFAULT, x - 1, y - 1, x, y + 17, 0xFF373737);
+        graphics.fill(GuiPipeline.DEFAULT, x, y + 16, x + 17, y + 17, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, x + 16, y, x + 17, y + 17, 0xFFFFFFFF);
+        graphics.fill(GuiPipeline.DEFAULT, x, y, x + 16, y + 16, 0xFF8B8B8B);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        super.extractBackground(graphics);
         graphics.blit(
-            RenderPipelines.GUI_TEXTURED,
+            GuiPipeline.TEXTURED,
             INVENTORY_TEXTURE,
             this.leftPos,
             this.topPos,
@@ -190,7 +191,7 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
         );
         // Right control panel backdrop
         graphics.fill(
-            RenderPipelines.GUI,
+            GuiPipeline.DEFAULT,
             this.leftPos + 95,
             this.topPos + 7,
             this.leftPos + 172,
@@ -204,23 +205,21 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
 
         VillageMilitiaEntity militia = this.menu.getMilitia();
         if (militia != null) {
-            InventoryScreen.extractEntityInInventoryFollowsMouse(
+            EntityPortraitWidget.extractEntityInInventoryFollowsMouse(
                 graphics,
                 this.leftPos + 26,
                 this.topPos + 8,
                 this.leftPos + 75,
                 this.topPos + 78,
-                30,
+                30.0F,
                 0.0625F,
-                mouseX,
-                mouseY,
                 militia
             );
         }
     }
 
     @Override
-    public void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor graphics) {
         VillageMilitiaEntity militia = this.menu.getMilitia();
         if (militia == null) {
             return;
