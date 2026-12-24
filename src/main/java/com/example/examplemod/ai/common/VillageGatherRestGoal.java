@@ -58,8 +58,13 @@ public class VillageGatherRestGoal<T extends PathfinderMob & VillageUnit> extend
                 return false;
             }
         }
-        if (this.unit instanceof VillageDruidEntity druid && druid.isCasting()) {
-            return false;
+        if (this.unit instanceof VillageDruidEntity druid) {
+            VillageDruidEntity.DruidMode mode = druid.getDruidMode();
+            if (druid.isCasting()
+                || mode == VillageDruidEntity.DruidMode.FOLLOW
+                || mode == VillageDruidEntity.DruidMode.GUARD) {
+                return false;
+            }
         }
 
         if (this.cooldownTicks > 0) {
@@ -102,8 +107,13 @@ public class VillageGatherRestGoal<T extends PathfinderMob & VillageUnit> extend
                 return false;
             }
         }
-        if (this.unit instanceof VillageDruidEntity druid && druid.isCasting()) {
-            return false;
+        if (this.unit instanceof VillageDruidEntity druid) {
+            VillageDruidEntity.DruidMode mode = druid.getDruidMode();
+            if (druid.isCasting()
+                || mode == VillageDruidEntity.DruidMode.FOLLOW
+                || mode == VillageDruidEntity.DruidMode.GUARD) {
+                return false;
+            }
         }
         if (this.restingPhase) {
             return this.restTicks < this.maxRestTicks;

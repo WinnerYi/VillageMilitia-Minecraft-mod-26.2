@@ -22,6 +22,7 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
     private Button patrolButton;
     private Button mountButton;
     private Button dismissButton;
+    private Button promoteButton;
     private Button hireButton;
 
     public MilitiaEquipmentScreen(MilitiaEquipmentMenu menu, Inventory inventory, Component title) {
@@ -78,6 +79,14 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
                 )))
                 .build()
         );
+        this.promoteButton = this.addRenderableWidget(
+            Button.builder(
+                Component.translatable("gui.village_militia.promote_captain", "30"),
+                button -> this.sendMenuButton(MilitiaEquipmentMenu.BUTTON_PROMOTE_CAPTAIN)
+            ).bounds(panelX, this.topPos + 47, 73, 12)
+                .tooltip(Tooltip.create(Component.translatable("gui.village_militia.promote_captain.tooltip")))
+                .build()
+        );
         this.hireButton = this.addRenderableWidget(
             Button.builder(
                 Component.translatable("gui.village_militia.hire", VillageMilitiaEntity.HIRE_COST_EMERALDS),
@@ -110,7 +119,7 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
         if (militia == null) {
             return;
         }
-        boolean isHired = militia.getOwner() != null;
+        boolean isHired = militia.hasOwner();
         VillageMilitiaEntity.MilitiaMode currentMode = militia.getMilitiaMode();
 
         if (this.hireButton != null) {
@@ -143,6 +152,17 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
         if (this.dismissButton != null) {
             this.dismissButton.visible = isHired;
             this.dismissButton.active = isHired;
+        }
+        if (this.promoteButton != null) {
+            boolean canPromote = isHired && militia.canPromoteToCaptain();
+            this.promoteButton.visible = canPromote;
+            this.promoteButton.active = canPromote;
+            if (canPromote) {
+                this.promoteButton.setMessage(Component.translatable(
+                    "gui.village_militia.promote_captain",
+                    VillageMilitiaEntity.formatKillCount(militia.getKillCount())
+                ));
+            }
         }
     }
 
@@ -206,7 +226,7 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
             return;
         }
 
-        if (militia.getOwner() == null) {
+        if (!militia.hasOwner()) {
             graphics.textRenderer().accept(
                 97,
                 10,
@@ -223,22 +243,25 @@ public class MilitiaEquipmentScreen extends AbstractContainerScreen<MilitiaEquip
 
         int hp = Math.round(militia.getHealth());
         int maxHp = Math.round(militia.getMaxHealth());
-        Component ownerName = militia.getOwner() == null
+        Component ownerName = !militia.hasOwner()
             ? Component.translatable("gui.village_militia.no_owner")
-            : militia.getOwner().getDisplayName();
+            : (militia.getOwner() != null ? militia.getOwner().getDisplayName() : Component.literal("..."));
 
+        boolean showPromoteButton = militia.hasOwner() && militia.canPromoteToCaptain();
+        if (!showPromoteButton) {
+            graphics.textRenderer().accept(
+                97,
+                49,
+                Component.translatable(
+                    "gui.village_militia.rank_kills",
+                    militia.getRank().getDisplayName(),
+                    VillageMilitiaEntity.formatKillCount(militia.getKillCount())
+                )
+            );
+        }
         graphics.textRenderer().accept(
             97,
-            49,
-            Component.translatable(
-                "gui.village_militia.rank_kills",
-                militia.getRank().getDisplayName(),
-                militia.getKillCount()
-            )
-        );
-        graphics.textRenderer().accept(
-            97,
-            59,
+            60,
             Component.translatable("gui.village_militia.hp", hp, maxHp)
         );
         graphics.textRenderer().accept(

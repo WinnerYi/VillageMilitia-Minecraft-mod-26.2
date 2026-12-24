@@ -1,5 +1,6 @@
 package com.example.examplemod.ai.druid;
 
+import com.example.examplemod.ExampleMod;
 import com.example.examplemod.entity.VillageDruidEntity;
 import com.example.examplemod.entity.VillageMilitiaEntity;
 
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.item.DyeColor;
@@ -40,7 +42,7 @@ public class DruidSpellGoal extends Goal {
     private static final double CLOSE_TARGET_RANGE = 6.0D;
     private static final double MAX_RANGE = 14.0D;
     private static final double CASTING_MOVE_SPEED = 0.24D;
-    private static final int WOLF_COUNT = 3;
+    private static final int WOLF_COUNT = 2;
     private static final double SUMMON_RANGE = 32.0D;
     private static final int SUMMON_COOLDOWN_MIN = 800;
     private static final int SUMMON_COOLDOWN_MAX = 1000;
@@ -112,6 +114,7 @@ public class DruidSpellGoal extends Goal {
         LivingEntity target = this.druid.getTarget();
         if (target != null
             && target.isAlive()
+            && this.druid.isAllowSummon()
             && this.summonCooldownTicks <= 0
             && this.countSummonedAllies() == 0
             && this.druid.distanceTo(target) <= MAX_RANGE
@@ -266,6 +269,8 @@ public class DruidSpellGoal extends Goal {
     }
 
     private void castSpell(LivingEntity target) {
+        this.druid.recordSpellCast();
+
         if (this.spellType == SpellType.NATURE_SUMMON) {
             this.summonNatureAllies(target);
             return;
@@ -277,14 +282,7 @@ public class DruidSpellGoal extends Goal {
         }
 
         if (this.spellType == SpellType.HEALING_LIGHT) {
-            target.heal(5.0F);
-            target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 0));
-            this.druid.playSound(SoundEvents.PLAYER_LEVELUP, 0.8F, 1.35F);
-            if (target != this.druid) {
-                this.sendParticleBeam(target, ParticleTypes.CHERRY_LEAVES, 16);
-            }
-            this.sendParticles(target, ParticleTypes.HEART, 10);
-            this.sendParticles(target, ParticleTypes.CHERRY_LEAVES, 10);
+            this.castHealingLight(target);
             return;
         }
 
@@ -340,8 +338,56 @@ public class DruidSpellGoal extends Goal {
         this.sendParticles(target, ParticleTypes.ENCHANTED_HIT, 16);
     }
 
+    private void castHealingLight(LivingEntity primaryTarget) {
+        boolean isElder = this.druid.isElder();
+        primaryTarget.heal(isElder ? 6.0F : 5.0F);
+        primaryTarget.addEffect(new MobEffectInstance(MobEffects.REGENERATION, isElder ? 100 : 80, 0));
+        this.druid.playSound(SoundEvents.PLAYER_LEVELUP, 0.8F, 1.35F);
+        if (primaryTarget != this.druid) {
+            this.sendParticleBeam(primaryTarget, ParticleTypes.CHERRY_LEAVES, 16);
+        }
+        this.sendParticles(primaryTarget, ParticleTypes.HEART, 10);
+        this.sendParticles(primaryTarget, ParticleTypes.CHERRY_LEAVES, 10);
+
+        if (!isElder) {
+            return;
+        }
+
+        // 長老升級：治療之光額外波及附近至多 2 名受傷友軍
+        net.minecraft.world.entity.player.Player owner = this.druid.getOwner();
+        AABB splashArea = primaryTarget.getBoundingBox().inflate(5.0D);
+        List<LivingEntity> splashAllies = this.druid.level().getEntitiesOfClass(
+            LivingEntity.class,
+            splashArea,
+            entity -> entity != primaryTarget
+                && entity.isAlive()
+                && entity.getHealth() < entity.getMaxHealth()
+                && (entity instanceof VillageDruidEntity
+                    || entity instanceof VillageMilitiaEntity
+                    || entity instanceof AbstractVillager
+                    || entity instanceof IronGolem
+                    || (owner != null && entity == owner && !owner.isSpectator()))
+        );
+        splashAllies.sort((first, second) -> Float.compare(
+            first.getHealth() / first.getMaxHealth(),
+            second.getHealth() / second.getMaxHealth()
+        ));
+        int extraHealed = 0;
+        for (LivingEntity ally : splashAllies) {
+            if (extraHealed >= 2) {
+                break;
+            }
+            ally.heal(4.0F);
+            ally.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0));
+            this.sendParticles(ally, ParticleTypes.HEART, 6);
+            this.sendParticles(ally, ParticleTypes.CHERRY_LEAVES, 8);
+            extraHealed++;
+        }
+    }
+
     private void castNatureBlessing(LivingEntity primaryTarget) {
-        AABB splashArea = primaryTarget.getBoundingBox().inflate(4.5D);
+        boolean isElder = this.druid.isElder();
+        AABB splashArea = primaryTarget.getBoundingBox().inflate(isElder ? 6.5D : 4.5D);
         List<VillageMilitiaEntity> militias = this.druid.level().getEntitiesOfClass(
             VillageMilitiaEntity.class,
             splashArea,
@@ -351,13 +397,26 @@ public class DruidSpellGoal extends Goal {
             militias.add(primaryMilitia);
         }
 
+        int speedDuration = isElder ? 160 : 120;
+        int strengthDuration = isElder ? 120 : 80;
+        int resistanceDuration = isElder ? 140 : 100;
         for (VillageMilitiaEntity militia : militias) {
-            militia.addEffect(new MobEffectInstance(MobEffects.SPEED, 120, 0));
-            militia.addEffect(new MobEffectInstance(MobEffects.STRENGTH, 80, 0));
-            militia.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 100, 0));
-            militia.applyDruidBlessing(120);
+            militia.addEffect(new MobEffectInstance(MobEffects.SPEED, speedDuration, 0));
+            militia.addEffect(new MobEffectInstance(MobEffects.STRENGTH, strengthDuration, 0));
+            militia.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, resistanceDuration, 0));
+            militia.applyDruidBlessing(speedDuration);
             this.sendParticles(militia, ParticleTypes.HAPPY_VILLAGER, 10);
             this.sendParticles(militia, JUNGLE_LEAVES, 16);
+        }
+
+        if (isElder) {
+            net.minecraft.world.entity.player.Player owner = this.druid.getOwner();
+            if (owner != null && owner.isAlive() && !owner.isSpectator()
+                && splashArea.intersects(owner.getBoundingBox())) {
+                owner.addEffect(new MobEffectInstance(MobEffects.SPEED, 120, 0));
+                owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 0));
+                this.sendParticles(owner, ParticleTypes.HAPPY_VILLAGER, 10);
+            }
         }
 
         this.sendParticleBeam(primaryTarget, ParticleTypes.HAPPY_VILLAGER, 18);
@@ -510,6 +569,7 @@ public class DruidSpellGoal extends Goal {
     }
 
     private LivingEntity findInjuredAlly(float healthThreshold) {
+        net.minecraft.world.entity.player.Player owner = this.druid.getOwner();
         AABB searchArea = this.druid.getBoundingBox().inflate(MAX_RANGE);
         List<LivingEntity> allies = this.druid.level().getEntitiesOfClass(
             LivingEntity.class,
@@ -520,7 +580,8 @@ public class DruidSpellGoal extends Goal {
                 && (entity instanceof VillageDruidEntity
                     || entity instanceof VillageMilitiaEntity
                     || entity instanceof AbstractVillager
-                    || entity instanceof IronGolem)
+                    || entity instanceof IronGolem
+                    || (owner != null && entity == owner && !owner.isSpectator()))
                 && this.druid.hasLineOfSight(entity)
         );
 
@@ -548,10 +609,11 @@ public class DruidSpellGoal extends Goal {
         }
 
         for (int index = 0; index < WOLF_COUNT; index++) {
+            int offsetX = index == 0 ? -1 : 1;
             Wolf wolf = EntityTypes.WOLF.create(
                 serverLevel,
                 null,
-                this.druid.blockPosition().offset(index - 1, 0, -1),
+                this.druid.blockPosition().offset(offsetX, 0, -1),
                 EntitySpawnReason.SPAWNER,
                 false,
                 false
@@ -577,7 +639,7 @@ public class DruidSpellGoal extends Goal {
 
     private void updateIdleCompanion(boolean hasTarget) {
         List<LivingEntity> companions = this.findTaggedAllies(this.getIdleCompanionTag());
-        if (hasTarget) {
+        if (hasTarget || !this.druid.isAllowSummon()) {
             this.removeTaggedAllies(this.getIdleCompanionTag());
             this.idleCompanionTicks = 0;
             return;
@@ -592,6 +654,30 @@ public class DruidSpellGoal extends Goal {
         }
 
         this.idleCompanionTicks++;
+        for (LivingEntity companion : companions) {
+            if (companion instanceof Allay allay) {
+                if (this.idleCompanionTicks % 20 == 0 && allay.distanceToSqr(this.druid) > 12.25D) {
+                    double angle = this.druid.getRandom().nextDouble() * Math.PI * 2.0D;
+                    double targetX = this.druid.getX() + Math.cos(angle) * 2.2D;
+                    double targetY = this.druid.getEyeY() + 0.7D;
+                    double targetZ = this.druid.getZ() + Math.sin(angle) * 2.2D;
+                    allay.getNavigation().moveTo(targetX, targetY, targetZ, 1.05D);
+                }
+                if (this.idleCompanionTicks % 16 == 0 && this.druid.level() instanceof ServerLevel serverLevel) {
+                    serverLevel.sendParticles(
+                        ParticleTypes.END_ROD,
+                        allay.getX(),
+                        allay.getY(0.5D),
+                        allay.getZ(),
+                        1,
+                        0.15D,
+                        0.15D,
+                        0.15D,
+                        0.01D
+                    );
+                }
+            }
+        }
         if (this.idleCompanionTicks >= IDLE_COMPANION_MIN_LIFETIME
             && ThreadLocalRandom.current().nextInt(IDLE_COMPANION_DISMISS_CHANCE) == 0) {
             this.removeTaggedAllies(this.getIdleCompanionTag());
@@ -601,6 +687,32 @@ public class DruidSpellGoal extends Goal {
 
     private void summonIdleCompanion() {
         if (!(this.druid.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+
+        // 長老平時非戰鬥狀態下固定召喚悅靈在身旁飛舞陪伴
+        if (this.druid.isElder()) {
+            Allay allay = EntityTypes.ALLAY.create(
+                serverLevel,
+                null,
+                this.druid.blockPosition().offset(0, 1, 0),
+                EntitySpawnReason.SPAWNER,
+                false,
+                false
+            );
+            if (allay == null) {
+                return;
+            }
+
+            allay.addTag(this.getIdleCompanionTag());
+            allay.setData(ExampleMod.SUMMONED_IDLE_COMPANION, true);
+            allay.setPos(this.druid.getX(), this.druid.getEyeY() + 0.65D, this.druid.getZ());
+            allay.setPersistenceRequired();
+            serverLevel.addFreshEntity(allay);
+            this.druid.playSound(SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM, 0.75F, 1.15F);
+            this.druid.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.45F, 1.35F);
+            this.sendParticles(allay, ParticleTypes.END_ROD, 12);
+            this.sendParticles(allay, JUNGLE_LEAVES, 16);
             return;
         }
 
@@ -617,12 +729,20 @@ public class DruidSpellGoal extends Goal {
         }
 
         wolf.addTag(this.getIdleCompanionTag());
+        wolf.setData(ExampleMod.SUMMONED_IDLE_COMPANION, true);
         wolf.setTame(true, true);
         wolf.setOwner(this.druid);
         wolf.setComponent(DataComponents.WOLF_COLLAR, DyeColor.GREEN);
         wolf.setPersistenceRequired();
         serverLevel.addFreshEntity(wolf);
         this.sendParticles(wolf, JUNGLE_LEAVES, 24);
+    }
+
+    public static boolean isIdleSummonedCompanion(LivingEntity entity) {
+        return Boolean.TRUE.equals(entity.getData(ExampleMod.SUMMONED_IDLE_COMPANION))
+            || entity.entityTags().stream().anyMatch(
+                tag -> tag.startsWith(SUMMON_TAG_PREFIX) && tag.endsWith(IDLE_TAG_SUFFIX)
+            );
     }
 
     public static boolean isCombatSummonedAlly(LivingEntity entity) {

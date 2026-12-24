@@ -68,6 +68,10 @@ public class DruidPeacefulMagicGoal extends Goal {
         if (this.druid.isCasting() || this.druid.isBellRallied() || this.druid.isCelebrating()) {
             return false;
         }
+        VillageDruidEntity.DruidMode mode = this.druid.getDruidMode();
+        if (mode == VillageDruidEntity.DruidMode.FOLLOW || mode == VillageDruidEntity.DruidMode.GUARD) {
+            return false;
+        }
         if (this.cooldownTicks > 0) {
             this.cooldownTicks--;
             return false;
@@ -102,6 +106,10 @@ public class DruidPeacefulMagicGoal extends Goal {
             return false;
         }
         if (this.druid.isBellRallied() || this.druid.isCelebrating()) {
+            return false;
+        }
+        VillageDruidEntity.DruidMode mode = this.druid.getDruidMode();
+        if (mode == VillageDruidEntity.DruidMode.FOLLOW || mode == VillageDruidEntity.DruidMode.GUARD) {
             return false;
         }
         if (this.castingPhase) {
@@ -199,22 +207,40 @@ public class DruidPeacefulMagicGoal extends Goal {
         }
 
         if (this.action == PeacefulAction.CROP_BLESSING) {
-            BlockState state = serverLevel.getBlockState(this.targetPos);
-            if (state.getBlock() instanceof BonemealableBlock bonemealable
-                && bonemealable.isValidBonemealTarget(serverLevel, this.targetPos, state, BonemealSource.MOB)) {
-                bonemealable.performBonemeal(serverLevel, this.druid.getRandom(), this.targetPos, state, BonemealSource.MOB);
+            int radius = this.druid.isElder() ? 1 : 0;
+            boolean grewAny = false;
+            for (BlockPos pos : BlockPos.betweenClosed(
+                this.targetPos.offset(-radius, 0, -radius),
+                this.targetPos.offset(radius, 0, radius)
+            )) {
+                BlockState state = serverLevel.getBlockState(pos);
+                Block block = state.getBlock();
+                boolean isAllowedPlant = pos.equals(this.targetPos)
+                    || block instanceof CropBlock
+                    || block instanceof SweetBerryBushBlock
+                    || block instanceof SaplingBlock
+                    || block instanceof StemBlock;
+                if (isAllowedPlant
+                    && block instanceof BonemealableBlock bonemealable
+                    && bonemealable.isValidBonemealTarget(serverLevel, pos, state, BonemealSource.MOB)) {
+                    bonemealable.performBonemeal(serverLevel, this.druid.getRandom(), pos, state, BonemealSource.MOB);
+                    serverLevel.sendParticles(
+                        ParticleTypes.HAPPY_VILLAGER,
+                        pos.getX() + 0.5D,
+                        pos.getY() + 0.5D,
+                        pos.getZ() + 0.5D,
+                        this.druid.isElder() ? 10 : 14,
+                        0.45D,
+                        0.35D,
+                        0.45D,
+                        0.04D
+                    );
+                    grewAny = true;
+                }
+            }
+            if (grewAny) {
                 this.druid.playSound(SoundEvents.BONE_MEAL_USE, 0.75F, 1.05F);
-                serverLevel.sendParticles(
-                    ParticleTypes.HAPPY_VILLAGER,
-                    this.targetPos.getX() + 0.5D,
-                    this.targetPos.getY() + 0.5D,
-                    this.targetPos.getZ() + 0.5D,
-                    14,
-                    0.45D,
-                    0.35D,
-                    0.45D,
-                    0.04D
-                );
+                this.druid.recordSpellCast();
             }
             return;
         }
@@ -228,6 +254,7 @@ public class DruidPeacefulMagicGoal extends Goal {
                 if (flowerState.canSurvive(serverLevel, this.targetPos)) {
                     serverLevel.setBlock(this.targetPos, flowerState, Block.UPDATE_ALL);
                     this.druid.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.5F, 1.35F);
+                    this.druid.recordSpellCast();
                     serverLevel.sendParticles(
                         ParticleTypes.CHERRY_LEAVES,
                         this.targetPos.getX() + 0.5D,

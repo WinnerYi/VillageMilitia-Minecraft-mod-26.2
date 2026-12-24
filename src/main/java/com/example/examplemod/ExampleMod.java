@@ -16,9 +16,11 @@ import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import com.mojang.serialization.Codec;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -26,7 +28,9 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.minecraft.world.inventory.MenuType;
+import com.example.examplemod.menu.DruidCommandMenu;
 import com.example.examplemod.menu.MilitiaEquipmentMenu;
 
 @Mod("village_militia")
@@ -38,8 +42,20 @@ public class ExampleMod {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MODID);
+    public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
+        DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MODID);
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> SUMMONED_IDLE_COMPANION =
+        ATTACHMENT_TYPES.register(
+            "summoned_idle_companion",
+            () -> AttachmentType.builder(() -> false)
+                .serialize(Codec.BOOL.fieldOf("summoned"))
+                .sync(ByteBufCodecs.BOOL)
+                .build()
+        );
     public static final DeferredHolder<MenuType<?>, MenuType<MilitiaEquipmentMenu>> MILITIA_EQUIPMENT_MENU =
         MENUS.register("militia_equipment", () -> MilitiaEquipmentMenu.TYPE);
+    public static final DeferredHolder<MenuType<?>, MenuType<DruidCommandMenu>> DRUID_COMMAND_MENU =
+        MENUS.register("druid_command", () -> DruidCommandMenu.TYPE);
 
     public static final DeferredBlock<Block> EXAMPLE_BLOCK = BLOCKS.registerSimpleBlock("example_block", p -> p.mapColor(MapColor.STONE));
     public static final DeferredItem<BlockItem> EXAMPLE_BLOCK_ITEM = ITEMS.registerSimpleBlockItem("example_block", EXAMPLE_BLOCK);
@@ -69,6 +85,7 @@ public class ExampleMod {
         ITEMS.register(modEventBus);
         CREATIVE_MODE_TABS.register(modEventBus);
         MENUS.register(modEventBus);
+        ATTACHMENT_TYPES.register(modEventBus);
 
         ModEntities.ENTITY_TYPES.register(modEventBus);
     
@@ -78,8 +95,6 @@ public class ExampleMod {
         NeoForge.EVENT_BUS.register(this);
 
         modEventBus.addListener(this::addCreative);
-
-        modContainer.registerConfig(ModConfig.Type.LOCAL, Config.SPEC);
     }
 
     private void registerEntityAttributes(net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent event) {
@@ -98,12 +113,7 @@ public class ExampleMod {
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
-        LOGGER.info("HELLO FROM COMMON SETUP");
-        if (Config.LOG_DIRT_BLOCK.getAsBoolean()) {
-            LOGGER.info("DIRT BLOCK >> {}", BuiltInRegistries.BLOCK.getKey(Blocks.DIRT));
-        }
-        LOGGER.info("{}{}", Config.MAGIC_NUMBER_INTRODUCTION.get(), Config.MAGIC_NUMBER.getAsInt());
-        Config.ITEM_STRINGS.get().forEach((item) -> LOGGER.info("ITEM >> {}", item));
+        LOGGER.info("Village Militia common setup complete");
     }
 
     private void addCreative(BuildCreativeModeTabContentsEvent event) {

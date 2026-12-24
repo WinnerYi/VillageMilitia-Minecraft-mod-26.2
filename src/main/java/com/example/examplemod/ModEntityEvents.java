@@ -1,5 +1,6 @@
 package com.example.examplemod;
 
+import com.example.examplemod.ai.common.VillagerSupplyMilitiaGoal;
 import com.example.examplemod.ai.druid.DruidSpellGoal;
 import com.example.examplemod.entity.VillageDruidEntity;
 import com.example.examplemod.entity.VillageMilitiaEntity;
@@ -9,6 +10,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Ravager;
@@ -126,6 +128,21 @@ public class ModEntityEvents {
             DruidSpellGoal.attachSummonedTargetGoal(wolf);
         }
 
+        if (event.getEntity() instanceof Allay allay
+            && DruidSpellGoal.isIdleSummonedCompanion(allay)
+            && !Boolean.TRUE.equals(allay.getData(ExampleMod.SUMMONED_IDLE_COMPANION))) {
+            allay.setData(ExampleMod.SUMMONED_IDLE_COMPANION, true);
+        }
+
+        // 農夫與屠夫村民有機率對附近民兵投擲麵包或熟肉補給
+        if (event.getEntity() instanceof Villager villager && !villager.isBaby()) {
+            boolean alreadyAttached = villager.goalSelector.getAvailableGoals().stream()
+                .anyMatch(wrapped -> wrapped.getGoal() instanceof VillagerSupplyMilitiaGoal);
+            if (!alreadyAttached) {
+                villager.goalSelector.addGoal(5, new VillagerSupplyMilitiaGoal(villager));
+            }
+        }
+
         // 村莊自然生成：當成年村民首次載入村莊時，依機率自然生成 1~2 名未僱傭民兵與至多 1 名德魯伊
         if (event.getEntity() instanceof Villager villager
             && !villager.isBaby()
@@ -220,6 +237,13 @@ public class ModEntityEvents {
 
     @SubscribeEvent
     public static void onVillagerInteract(PlayerInteractEvent.EntityInteract event) {
+        // 避免玩家誤把貴重物品交給長老暫時召喚的悅靈（或在唱片機旁無限複製）
+        if (event.getTarget() instanceof Allay allay && DruidSpellGoal.isIdleSummonedCompanion(allay)) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.setCanceled(true);
+            return;
+        }
+
         if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
@@ -416,11 +440,13 @@ public class ModEntityEvents {
             if (!entity.isAlive() || !(entity instanceof VillageUnit unit)) {
                 continue;
             }
-            if (ringer != null && entity instanceof VillageMilitiaEntity militia) {
-                Player owner = militia.getOwner();
-                if (owner != null && owner != ringer) {
-                    continue;
-                }
+            if (ringer != null && entity instanceof VillageMilitiaEntity militia
+                && !militia.canBeAccessedBy(ringer)) {
+                continue;
+            }
+            if (ringer != null && entity instanceof VillageDruidEntity druid
+                && !druid.canBeAccessedBy(ringer)) {
+                continue;
             }
             unit.triggerBellRally(bellPos, 300);
             if (entity instanceof VillageMilitiaEntity) {
