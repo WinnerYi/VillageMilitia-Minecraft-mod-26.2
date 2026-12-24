@@ -1,4 +1,5 @@
 package com.example.examplemod.entity;
+
 import javax.annotation.Nullable;
 import com.example.examplemod.ai.militia.MilitiaBowRetreatGoal;
 import com.example.examplemod.ai.militia.MilitiaReturnToGuardGoal;
@@ -10,6 +11,8 @@ import com.example.examplemod.ai.common.VillageGatherRestGoal;
 import com.example.examplemod.ai.militia.MilitiaAreaPatrolGoal;
 import com.example.examplemod.ai.militia.MilitiaAttackTargetGoal;
 import com.example.examplemod.ai.militia.MilitiaEatFoodGoal;
+import com.example.examplemod.ai.militia.MilitiaFollowCaptainGoal;
+import com.example.examplemod.ai.militia.MilitiaPickupFoodGoal;
 import com.example.examplemod.ai.militia.MilitiaSmithingMaintenanceGoal;
 import com.example.examplemod.ai.militia.MilitiaSpearWithoutShieldGoal;
 
@@ -30,11 +33,9 @@ import java.util.Set;
 import net.minecraft.world.entity.ai.goal.*;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 
-
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.NeutralMob;
-
 
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.SpawnGroupData;
@@ -74,6 +75,7 @@ import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.item.component.FireworkExplosion;
 import net.minecraft.world.item.component.Fireworks;
 import java.util.List;
+import java.util.UUID;
 
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -83,6 +85,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
@@ -96,22 +99,18 @@ import net.neoforged.neoforge.common.extensions.IMenuProviderExtension;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.MenuProvider;
 
-
-
 public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttackMob, InventoryCarrier, VillageUnit {
     public static final int HIRE_COST_EMERALDS = 3;
-    private static final Identifier RANK_HEALTH_MODIFIER_ID =
-        Identifier.fromNamespaceAndPath(ExampleMod.MODID, "rank_health_bonus");
+    private static final Identifier RANK_HEALTH_MODIFIER_ID = Identifier.fromNamespaceAndPath(ExampleMod.MODID,
+            "rank_health_bonus");
     private static final Set<String> VALID_BIOME_TYPES = Set.of(
-        "plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga"
-    );
+            "plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga");
     private static final int SHIELD_DISABLED_MIN_TICKS = 100;
     private static final ParticleOptions BLESSED_LEAVES = ColorParticleOption.create(
-        ParticleTypes.TINTED_LEAVES,
-        0.28F,
-        0.82F,
-        0.32F
-    );
+            ParticleTypes.TINTED_LEAVES,
+            0.28F,
+            0.82F,
+            0.32F);
     private static final ParticleOptions CAPTAIN_GOLD_DUST = new DustParticleOptions(0xFFD700, 0.75F);
     private static final ParticleOptions CAPTAIN_BRIGHT_GOLD_DUST = new DustParticleOptions(0xFFF27A, 0.65F);
     private final SimpleContainer inventory = new SimpleContainer(5);
@@ -124,6 +123,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     private @Nullable BlockPos rallyPos = null;
     private int rallyTicks = 0;
     private int eatingAnimationTicks = 0;
+    private @Nullable UUID followedCaptainUuid = null;
     private BlockPos guardPos = null;
     private boolean militiaSwinging;
     private int militiaSwingTime;
@@ -147,10 +147,10 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     }
 
     public enum MilitiaMode {
-        PATROL,  
-        GUARD,   
-        FOLLOW, 
-        IDLE    
+        PATROL,
+        GUARD,
+        FOLLOW,
+        IDLE
     }
 
     public enum MilitiaRank {
@@ -169,8 +169,8 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
             this.translationKey = translationKey;
         }
 
-        public static MilitiaRank fromKills(int kills) {
-            if (kills >= CAPTAIN.requiredKills) {
+        public static MilitiaRank fromKills(int kills, boolean captainPromoted) {
+            if (captainPromoted && kills >= CAPTAIN.requiredKills) {
                 return CAPTAIN;
             }
             if (kills >= VETERAN.requiredKills) {
@@ -187,12 +187,11 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         }
     }
 
-
     @Override
     protected void registerGoals() {
         // Priority 0: 基本生存
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        
+
         // Priority 1: 開門、戰場進食回復與目標選擇
         this.goalSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this, true));
         this.goalSelector.addGoal(1, new MilitiaEatFoodGoal(this));
@@ -209,8 +208,10 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.targetSelector.addGoal(2, new MilitiaProtectOwnerGoal(this));
         this.goalSelector.addGoal(3, new MilitiaReturnToGuardGoal(this, 0.4D));
         this.goalSelector.addGoal(3, new MilitiaFollowOwnerGoal(this, 0.7D, 10.0F, 3.0F));
+        this.goalSelector.addGoal(3, new MilitiaPickupFoodGoal(this, 0.62D));
         this.goalSelector.addGoal(4, new MilitiaSmithingMaintenanceGoal(this));
         this.goalSelector.addGoal(4, new VillageGatherRestGoal<>(this, 0.52D));
+        this.goalSelector.addGoal(4, new MilitiaFollowCaptainGoal(this, 0.56D));
         this.goalSelector.addGoal(4, new MilitiaAreaPatrolGoal(this, 0.5D));
         this.goalSelector.addGoal(4, new MoveThroughVillageGoal(this, 0.5D, false, 4, () -> false) {
             @Override
@@ -236,40 +237,43 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         // Priority 5: 閒置觀察
         this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 6.0F));
         this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
-        
+
     }
 
-    private static final EntityDataAccessor<Boolean> IS_CHARGING_CROSSBOW = 
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
-    
-    private static final EntityDataAccessor<Integer> MODE = 
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.INT);
-   
-    private static final EntityDataAccessor<Boolean> IS_CELEBRATING =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> IS_CHARGING_CROSSBOW = SynchedEntityData
+            .defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
 
-    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_OWNER_REF =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE);
+    private static final EntityDataAccessor<Integer> MODE = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.INT);
 
-    private static final EntityDataAccessor<Boolean> ALLOW_MOUNTING =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> IS_CELEBRATING = SynchedEntityData
+            .defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
 
-    private static final EntityDataAccessor<Boolean> IS_EATING =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_OWNER_REF = SynchedEntityData
+            .defineId(VillageMilitiaEntity.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE);
 
-    private static final EntityDataAccessor<ItemStack> EATING_ITEM =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Boolean> ALLOW_MOUNTING = SynchedEntityData
+            .defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
 
-    private static final EntityDataAccessor<Boolean> IS_BLESSED =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> IS_EATING = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.BOOLEAN);
 
-    private static final EntityDataAccessor<Integer> KILL_COUNT =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<ItemStack> EATING_ITEM = SynchedEntityData
+            .defineId(VillageMilitiaEntity.class, EntityDataSerializers.ITEM_STACK);
 
-    private static final EntityDataAccessor<String> BIOME_TYPE =
-        SynchedEntityData.defineId(VillageMilitiaEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Boolean> IS_BLESSED = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.BOOLEAN);
 
-        @Override
+    private static final EntityDataAccessor<Integer> KILL_COUNT = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.INT);
+
+    private static final EntityDataAccessor<Boolean> IS_CAPTAIN = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.BOOLEAN);
+
+    private static final EntityDataAccessor<String> BIOME_TYPE = SynchedEntityData.defineId(VillageMilitiaEntity.class,
+            EntityDataSerializers.STRING);
+
+    @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(IS_CHARGING_CROSSBOW, false);
@@ -281,34 +285,61 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         builder.define(EATING_ITEM, ItemStack.EMPTY);
         builder.define(IS_BLESSED, false);
         builder.define(KILL_COUNT, 0);
+        builder.define(IS_CAPTAIN, false);
         builder.define(BIOME_TYPE, "plains");
+    }
+
+    public static String formatKillCount(int kills) {
+        return kills > 100 ? "100+" : String.valueOf(Math.max(0, kills));
     }
 
     public int getKillCount() {
         return this.entityData.get(KILL_COUNT);
     }
 
+    public boolean isCaptainPromoted() {
+        return this.entityData.get(IS_CAPTAIN);
+    }
+
+    public boolean canPromoteToCaptain() {
+        return !this.isCaptainPromoted() && this.getKillCount() >= MilitiaRank.CAPTAIN.requiredKills;
+    }
+
     public MilitiaRank getRank() {
-        return MilitiaRank.fromKills(this.getKillCount());
+        return MilitiaRank.fromKills(this.getKillCount(), this.isCaptainPromoted());
     }
 
     public void setKillCount(int kills) {
         int safeKills = Math.max(0, kills);
         this.entityData.set(KILL_COUNT, safeKills);
+        if (safeKills < MilitiaRank.CAPTAIN.requiredKills && this.isCaptainPromoted()) {
+            this.entityData.set(IS_CAPTAIN, false);
+        }
         this.applyRankAttributes();
     }
 
-    public void recordKill(ServerLevel serverLevel) {
-        MilitiaRank previousRank = this.getRank();
-        int nextKills = this.getKillCount() + 1;
-        this.entityData.set(KILL_COUNT, nextKills);
-        MilitiaRank newRank = MilitiaRank.fromKills(nextKills);
+    public boolean promoteToCaptainFromGui(Player player) {
+        if (this.level().isClientSide() || !this.isOwnedBy(player) || !this.canPromoteToCaptain()) {
+            return false;
+        }
+        if (this.level() instanceof ServerLevel serverLevel) {
+            this.promoteToCaptain(serverLevel);
+            return true;
+        }
+        return false;
+    }
 
-        if (newRank != previousRank) {
-            this.applyRankAttributes();
-            this.heal(4.0F);
-            this.playSound(SoundEvents.PLAYER_LEVELUP, 1.0F, 1.2F);
-            serverLevel.sendParticles(
+    private void promoteToCaptain(ServerLevel serverLevel) {
+        this.entityData.set(IS_CAPTAIN, true);
+        this.followedCaptainUuid = null;
+        this.playRankUpEffects(serverLevel, MilitiaRank.CAPTAIN, this.getKillCount());
+    }
+
+    private void playRankUpEffects(ServerLevel serverLevel, MilitiaRank newRank, int kills) {
+        this.applyRankAttributes();
+        this.heal(4.0F);
+        this.playSound(SoundEvents.PLAYER_LEVELUP, 1.0F, 1.2F);
+        serverLevel.sendParticles(
                 ParticleTypes.TOTEM_OF_UNDYING,
                 this.getX(),
                 this.getEyeY() + 0.3D,
@@ -317,9 +348,8 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
                 0.45D,
                 0.55D,
                 0.45D,
-                0.15D
-            );
-            serverLevel.sendParticles(
+                0.15D);
+        serverLevel.sendParticles(
                 ParticleTypes.HAPPY_VILLAGER,
                 this.getX(),
                 this.getY(0.7D),
@@ -328,16 +358,42 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
                 0.4D,
                 0.4D,
                 0.4D,
-                0.03D
-            );
-            Player owner = this.getOwner();
-            if (owner != null && owner.distanceToSqr(this) <= 2304.0D) {
-                owner.sendOverlayMessage(Component.translatable(
+                0.03D);
+        Player owner = this.getOwner();
+        if (owner != null && owner.distanceToSqr(this) <= 2304.0D) {
+            owner.sendOverlayMessage(Component.translatable(
                     "message.village_militia.rank_up",
                     newRank.getDisplayName(),
-                    nextKills
-                ));
+                    formatKillCount(kills)));
+        }
+    }
+
+    public void recordKill(ServerLevel serverLevel) {
+        MilitiaRank previousRank = this.getRank();
+        int nextKills = this.getKillCount() + 1;
+        this.entityData.set(KILL_COUNT, nextKills);
+
+        // 30 殺以上隊長晉升規則：
+        // - 無主人：每次達標擊殺有機率（25%）自動晉升為隊長
+        // - 有主人：不自動晉升，需由主人在裝備介面選擇是否晉升
+        if (!this.isCaptainPromoted() && nextKills >= MilitiaRank.CAPTAIN.requiredKills) {
+            if (!this.hasOwner()) {
+                if (this.random.nextFloat() < 0.25F) {
+                    this.promoteToCaptain(serverLevel);
+                    return;
+                }
+            } else if (nextKills == MilitiaRank.CAPTAIN.requiredKills) {
+                Player owner = this.getOwner();
+                if (owner != null && owner.distanceToSqr(this) <= 2304.0D) {
+                    this.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.85F, 1.25F);
+                    owner.sendOverlayMessage(Component.translatable("message.village_militia.captain_eligible"));
+                }
             }
+        }
+
+        MilitiaRank newRank = this.getRank();
+        if (newRank != previousRank) {
+            this.playRankUpEffects(serverLevel, newRank, nextKills);
         }
     }
 
@@ -351,15 +407,22 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
             maxHealthAttr.removeModifier(RANK_HEALTH_MODIFIER_ID);
         } else {
             maxHealthAttr.addOrReplacePermanentModifier(new AttributeModifier(
-                RANK_HEALTH_MODIFIER_ID,
-                bonus,
-                AttributeModifier.Operation.ADD_VALUE
-            ));
+                    RANK_HEALTH_MODIFIER_ID,
+                    bonus,
+                    AttributeModifier.Operation.ADD_VALUE));
         }
     }
 
     public boolean isBannerBearer() {
         return this.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof BannerItem;
+    }
+
+    public @Nullable UUID getFollowedCaptainUuid() {
+        return this.followedCaptainUuid;
+    }
+
+    public void setFollowedCaptainUuid(@Nullable UUID captainUuid) {
+        this.followedCaptainUuid = captainUuid;
     }
 
     public String getBiomeType() {
@@ -382,7 +445,8 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     public void setAllowMounting(boolean allowMounting) {
         this.entityData.set(ALLOW_MOUNTING, allowMounting);
-        if (!allowMounting && this.isPassenger() && this.getVehicle() instanceof net.minecraft.world.entity.animal.equine.Horse) {
+        if (!allowMounting && this.isPassenger()
+                && this.getVehicle() instanceof net.minecraft.world.entity.animal.equine.Horse) {
             this.stopRiding();
         }
     }
@@ -415,6 +479,74 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.inventory.setItem(0, stack);
     }
 
+    public static boolean isSafeEdibleFood(ItemStack stack) {
+        if (stack.isEmpty() || !stack.has(DataComponents.FOOD)) {
+            return false;
+        }
+        // 避免撿起殭屍腐肉、蜘蛛眼、毒馬鈴薯、河豚或會隨機瞬移的歌萊果
+        return !stack.is(Items.ROTTEN_FLESH)
+                && !stack.is(Items.SPIDER_EYE)
+                && !stack.is(Items.POISONOUS_POTATO)
+                && !stack.is(Items.PUFFERFISH)
+                && !stack.is(Items.CHORUS_FRUIT);
+    }
+
+    public boolean canAcceptFoodIntoRation(ItemStack stack) {
+        if (!isSafeEdibleFood(stack)) {
+            return false;
+        }
+        ItemStack current = this.getRationStack();
+        if (current.isEmpty()) {
+            return true;
+        }
+        return ItemStack.isSameItemSameComponents(current, stack)
+                && current.getCount() < current.getMaxStackSize();
+    }
+
+    public int insertFoodIntoRation(ItemStack stack) {
+        if (!this.canAcceptFoodIntoRation(stack)) {
+            return 0;
+        }
+        ItemStack current = this.getRationStack();
+        int space = current.isEmpty()
+                ? stack.getMaxStackSize()
+                : current.getMaxStackSize() - current.getCount();
+        int taken = Math.min(space, stack.getCount());
+        if (taken <= 0) {
+            return 0;
+        }
+        if (current.isEmpty()) {
+            this.setRationStack(stack.copyWithCount(taken));
+        } else {
+            current.grow(taken);
+            this.setRationStack(current);
+        }
+        return taken;
+    }
+
+    private void pickupNearbyFood() {
+        java.util.List<net.minecraft.world.entity.item.ItemEntity> items = this.level().getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class,
+                this.getBoundingBox().inflate(1.25D, 0.75D, 1.25D),
+                item -> item.isAlive()
+                        && !item.hasPickUpDelay()
+                        && this.canAcceptFoodIntoRation(item.getItem()));
+        for (net.minecraft.world.entity.item.ItemEntity itemEntity : items) {
+            ItemStack groundStack = itemEntity.getItem();
+            int taken = this.insertFoodIntoRation(groundStack);
+            if (taken > 0) {
+                this.take(itemEntity, taken);
+                groundStack.shrink(taken);
+                if (groundStack.isEmpty()) {
+                    itemEntity.discard();
+                } else {
+                    itemEntity.setItem(groundStack);
+                }
+                this.playSound(SoundEvents.ITEM_PICKUP, 0.45F, 1.0F + this.random.nextFloat() * 0.25F);
+            }
+        }
+    }
+
     public boolean isBlessed() {
         return this.entityData.get(IS_BLESSED);
     }
@@ -429,8 +561,8 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
             return false;
         }
         return this.isEatingFood()
-            || this.isShieldDisabled()
-            || this.getHealth() <= this.getMaxHealth() * 0.50F;
+                || this.isShieldDisabled()
+                || this.getHealth() <= this.getMaxHealth() * 0.50F;
     }
 
     @Override
@@ -439,16 +571,15 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.rallyTicks = Math.max(this.rallyTicks, durationTicks);
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.sendParticles(
-                ParticleTypes.GLOW,
-                this.getX(),
-                this.getEyeY() + 0.3D,
-                this.getZ(),
-                8,
-                0.35D,
-                0.35D,
-                0.35D,
-                0.02D
-            );
+                    ParticleTypes.GLOW,
+                    this.getX(),
+                    this.getEyeY() + 0.3D,
+                    this.getZ(),
+                    8,
+                    0.35D,
+                    0.35D,
+                    0.35D,
+                    0.02D);
         }
     }
 
@@ -485,23 +616,21 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     }
 
     public static void spawnCelebrationFirework(
-        ServerLevel serverLevel,
-        double x,
-        double y,
-        double z,
-        net.minecraft.util.RandomSource random
-    ) {
+            ServerLevel serverLevel,
+            double x,
+            double y,
+            double z,
+            net.minecraft.util.RandomSource random) {
         ItemStack fireworkStack = new ItemStack(Items.FIREWORK_ROCKET);
-        int[] palette = {0x38D964, 0xFFD93D, 0x4DA6FF, 0xFF6B6B, 0xF8F9FA};
+        int[] palette = { 0x38D964, 0xFFD93D, 0x4DA6FF, 0xFF6B6B, 0xF8F9FA };
         int primary = palette[random.nextInt(palette.length)];
         int fade = palette[random.nextInt(palette.length)];
         FireworkExplosion explosion = new FireworkExplosion(
-            random.nextBoolean() ? FireworkExplosion.Shape.STAR : FireworkExplosion.Shape.LARGE_BALL,
-            IntList.of(primary),
-            IntList.of(fade),
-            true,
-            true
-        );
+                random.nextBoolean() ? FireworkExplosion.Shape.STAR : FireworkExplosion.Shape.LARGE_BALL,
+                IntList.of(primary),
+                IntList.of(fade),
+                true,
+                true);
         fireworkStack.set(DataComponents.FIREWORKS, new Fireworks(1, List.of(explosion)));
         FireworkRocketEntity rocket = new FireworkRocketEntity(serverLevel, x, y, z, fireworkStack);
         serverLevel.addFreshEntity(rocket);
@@ -560,19 +689,17 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         if (this.level().isClientSide()) {
             return false;
         }
-        if (this.getOwner() != null) {
+        if (this.hasOwner()) {
             return false;
         }
         if (!consumeEmeralds(player, HIRE_COST_EMERALDS)) {
             if (this.level() instanceof ServerLevel serverLevel) {
                 serverLevel.playSound(
-                    null, this.getX(), this.getY(), this.getZ(),
-                    SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 1.0F, 1.0F
-                );
+                        null, this.getX(), this.getY(), this.getZ(),
+                        SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 1.0F, 1.0F);
             }
             player.sendOverlayMessage(
-                Component.translatable("message.village_militia.not_enough_emeralds", HIRE_COST_EMERALDS)
-            );
+                    Component.translatable("message.village_militia.not_enough_emeralds", HIRE_COST_EMERALDS));
             return false;
         }
 
@@ -584,18 +711,15 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.sendParticles(
-                ParticleTypes.HAPPY_VILLAGER,
-                this.getX(), this.getY() + 1.0D, this.getZ(),
-                10, 0.35D, 0.5D, 0.35D, 0.03D
-            );
+                    ParticleTypes.HAPPY_VILLAGER,
+                    this.getX(), this.getY() + 1.0D, this.getZ(),
+                    10, 0.35D, 0.5D, 0.35D, 0.03D);
             serverLevel.playSound(
-                null, this.getX(), this.getY(), this.getZ(),
-                SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 1.0F, 1.05F
-            );
+                    null, this.getX(), this.getY(), this.getZ(),
+                    SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 1.0F, 1.05F);
         }
         player.sendOverlayMessage(
-            Component.translatable("message.village_militia.hired", HIRE_COST_EMERALDS)
-        );
+                Component.translatable("message.village_militia.hired", HIRE_COST_EMERALDS));
         return true;
     }
 
@@ -603,8 +727,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         if (this.level().isClientSide()) {
             return false;
         }
-        Player owner = this.getOwner();
-        if (owner == null || owner != player) {
+        if (!this.isOwnedBy(player)) {
             return false;
         }
 
@@ -623,22 +746,18 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
                     this.spawnAtLocation(serverLevel, refund);
                 }
                 player.sendOverlayMessage(
-                    Component.translatable("message.village_militia.dismissed_refund", refundAmount)
-                );
+                        Component.translatable("message.village_militia.dismissed_refund", refundAmount));
             } else {
                 player.sendOverlayMessage(
-                    Component.translatable("message.village_militia.dismissed")
-                );
+                        Component.translatable("message.village_militia.dismissed"));
             }
             serverLevel.sendParticles(
-                ParticleTypes.HAPPY_VILLAGER,
-                this.getX(), this.getY() + 1.0D, this.getZ(),
-                7, 0.3D, 0.45D, 0.3D, 0.02D
-            );
+                    ParticleTypes.HAPPY_VILLAGER,
+                    this.getX(), this.getY() + 1.0D, this.getZ(),
+                    7, 0.3D, 0.45D, 0.3D, 0.02D);
             serverLevel.playSound(
-                null, this.getX(), this.getY(), this.getZ(),
-                SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.95F, 0.9F
-            );
+                    null, this.getX(), this.getY(), this.getZ(),
+                    SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.95F, 0.9F);
         }
         return true;
     }
@@ -647,8 +766,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         if (this.level().isClientSide()) {
             return;
         }
-        Player owner = this.getOwner();
-        if (owner == null || owner != player) {
+        if (!this.isOwnedBy(player)) {
             return;
         }
         this.setMilitiaMode(nextMode);
@@ -656,39 +774,33 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.getNavigation().stop();
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.sendParticles(
-                ParticleTypes.HAPPY_VILLAGER,
-                this.getX(), this.getY() + 1.0D, this.getZ(),
-                6, 0.3D, 0.45D, 0.3D, 0.02D
-            );
+                    ParticleTypes.HAPPY_VILLAGER,
+                    this.getX(), this.getY() + 1.0D, this.getZ(),
+                    6, 0.3D, 0.45D, 0.3D, 0.02D);
             serverLevel.playSound(
-                null, this.getX(), this.getY(), this.getZ(),
-                SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.9F, 1.0F
-            );
+                    null, this.getX(), this.getY(), this.getZ(),
+                    SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.9F, 1.0F);
         }
         player.sendOverlayMessage(
-            Component.translatable("message.village_militia.mode_changed", getModeDisplayName(nextMode))
-        );
+                Component.translatable("message.village_militia.mode_changed", getModeDisplayName(nextMode)));
     }
 
     public void toggleAllowMountingFromGui(Player player) {
         if (this.level().isClientSide()) {
             return;
         }
-        Player owner = this.getOwner();
-        if (owner == null || owner != player) {
+        if (!this.isOwnedBy(player)) {
             return;
         }
         boolean next = !this.isAllowMounting();
         this.setAllowMounting(next);
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(
-                null, this.getX(), this.getY(), this.getZ(),
-                SoundEvents.HORSE_SADDLE.value(), SoundSource.NEUTRAL, 0.7F, next ? 1.15F : 0.85F
-            );
+                    null, this.getX(), this.getY(), this.getZ(),
+                    SoundEvents.HORSE_SADDLE.value(), SoundSource.NEUTRAL, 0.7F, next ? 1.15F : 0.85F);
         }
         player.sendOverlayMessage(Component.translatable(
-            next ? "message.village_militia.mount_enabled" : "message.village_militia.mount_disabled"
-        ));
+                next ? "message.village_militia.mount_enabled" : "message.village_militia.mount_disabled"));
     }
 
     public void setOwner(@Nullable LivingEntity entity) {
@@ -699,16 +811,32 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         }
     }
 
-    public @Nullable Player getOwner() {
-    Optional<EntityReference<LivingEntity>> ownerRef = this.entityData.get(DATA_OWNER_REF);
-    if (ownerRef.isPresent()) {
-        LivingEntity entity = ownerRef.get().getEntity(this.level(), LivingEntity.class);
-        if (entity instanceof Player player) {
-            return player;
-        }
+    public boolean hasOwner() {
+        return this.entityData.get(DATA_OWNER_REF).isPresent();
     }
-    return null;
-}
+
+    public boolean isOwnedBy(@Nullable Player player) {
+        if (player == null) {
+            return false;
+        }
+        Optional<EntityReference<LivingEntity>> ownerRef = this.entityData.get(DATA_OWNER_REF);
+        return ownerRef.isPresent() && ownerRef.get().matches(player);
+    }
+
+    public boolean canBeAccessedBy(@Nullable Player player) {
+        return !this.hasOwner() || this.isOwnedBy(player);
+    }
+
+    public @Nullable Player getOwner() {
+        Optional<EntityReference<LivingEntity>> ownerRef = this.entityData.get(DATA_OWNER_REF);
+        if (ownerRef.isPresent()) {
+            LivingEntity entity = ownerRef.get().getEntity(this.level(), LivingEntity.class);
+            if (entity instanceof Player player) {
+                return player;
+            }
+        }
+        return null;
+    }
 
     public MilitiaMode getMilitiaMode() {
         return MilitiaMode.values()[this.entityData.get(MODE)];
@@ -716,6 +844,9 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     public void setMilitiaMode(MilitiaMode mode) {
         this.entityData.set(MODE, mode.ordinal());
+        if (mode != MilitiaMode.IDLE) {
+            this.followedCaptainUuid = null;
+        }
         if (mode == MilitiaMode.GUARD) {
             // 切換成 GUARD 時，自動將當前位置設為守衛點
             this.guardPos = this.blockPosition();
@@ -728,7 +859,6 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         }
         return this.guardPos;
     }
-
 
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
@@ -750,6 +880,7 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         output.store("AllowMounting", com.mojang.serialization.Codec.BOOL, this.isAllowMounting());
         output.store("EmeraldDeposit", com.mojang.serialization.Codec.INT, this.emeraldDeposit);
         output.store("KillCount", com.mojang.serialization.Codec.INT, this.getKillCount());
+        output.store("IsCaptain", com.mojang.serialization.Codec.BOOL, this.isCaptainPromoted());
         output.store("BiomeType", com.mojang.serialization.Codec.STRING, this.getBiomeType());
 
         ItemStack ration = this.getRationStack();
@@ -761,7 +892,8 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        int modeOrdinal = input.read("MilitiaMode", com.mojang.serialization.Codec.INT).orElse(MilitiaMode.IDLE.ordinal());
+        int modeOrdinal = input.read("MilitiaMode", com.mojang.serialization.Codec.INT)
+                .orElse(MilitiaMode.IDLE.ordinal());
         if (modeOrdinal >= 0 && modeOrdinal < MilitiaMode.values().length) {
             this.setMilitiaMode(MilitiaMode.values()[modeOrdinal]);
         }
@@ -777,9 +909,11 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.entityData.set(ALLOW_MOUNTING, allowMounting);
 
         this.emeraldDeposit = input.read("EmeraldDeposit", com.mojang.serialization.Codec.INT)
-            .orElse(ownerRef.isPresent() ? HIRE_COST_EMERALDS : 0);
+                .orElse(ownerRef.isPresent() ? HIRE_COST_EMERALDS : 0);
 
         int savedKills = input.read("KillCount", com.mojang.serialization.Codec.INT).orElse(0);
+        boolean savedCaptain = input.read("IsCaptain", com.mojang.serialization.Codec.BOOL).orElse(false);
+        this.entityData.set(IS_CAPTAIN, savedCaptain && savedKills >= MilitiaRank.CAPTAIN.requiredKills);
         this.setKillCount(savedKills);
 
         String savedBiome = input.read("BiomeType", com.mojang.serialization.Codec.STRING).orElse("plains");
@@ -791,11 +925,9 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     @Override
     public boolean canBeLeashed() {
-        return false; 
+        return false;
     }
 
-    
-    
     public VillageMilitiaEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.getNavigation().setCanOpenDoors(true);
@@ -804,17 +936,15 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     public static AttributeSupplier.Builder createAttributes() {
         return Pillager.createAttributes()
-            .add(Attributes.MAX_HEALTH, 20.0D)
-            .add(Attributes.MOVEMENT_SPEED, 0.5D)
-            .add(Attributes.ATTACK_DAMAGE, 1.0D)
-            .add(Attributes.FOLLOW_RANGE, 32.0D);
+                .add(Attributes.MAX_HEALTH, 20.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.5D)
+                .add(Attributes.ATTACK_DAMAGE, 1.0D)
+                .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
     public boolean isHoldingBowAndCharging() {
         return this.isUsingItem() && this.getMainHandItem().getItem() instanceof net.minecraft.world.item.BowItem;
     }
-
-    
 
     @Override
     public void performRangedAttack(LivingEntity target, float distanceFactor) {
@@ -830,27 +960,25 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
         this.entityData.set(IS_CHARGING_CROSSBOW, isCharging);
     }
 
-     @Override
+    @Override
     public void onCrossbowAttackPerformed() {
         this.noActionTime = 0;
     }
 
-   
     @Override
     public ItemStack getProjectile(ItemStack weapon) {
         if (weapon.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem) {
             return new ItemStack(net.minecraft.world.item.Items.ARROW);
         }
-        
+
         return ItemStack.EMPTY;
     }
-
 
     @Override
     public SimpleContainer getInventory() {
         return this.inventory;
     }
-    
+
     public boolean isCelebrating() {
         return this.entityData.get(IS_CELEBRATING);
     }
@@ -858,24 +986,21 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     public void setCelebrating(boolean celebrating) {
         this.entityData.set(IS_CELEBRATING, celebrating);
     }
-   
+
     private boolean isHeroNearby() {
         Player nearestPlayer = this.level().getNearestPlayer(this, 3.0D);
         return nearestPlayer != null && nearestPlayer.hasEffect(MobEffects.HERO_OF_THE_VILLAGE);
     }
 
-   
-
-   
     public static boolean isFriendlyEntity(@javax.annotation.Nullable LivingEntity target) {
         return target != null
-            && (target instanceof IronGolem
-            || target instanceof VillageDruidEntity
-            || target instanceof AbstractVillager
-            || target instanceof SnowGolem
-            || target instanceof VillageMilitiaEntity
-            || target instanceof Animal && !(target instanceof NeutralMob)
-            || target instanceof TamableAnimal tamable && tamable.isTame());
+                && (target instanceof IronGolem
+                        || target instanceof VillageDruidEntity
+                        || target instanceof AbstractVillager
+                        || target instanceof SnowGolem
+                        || target instanceof VillageMilitiaEntity
+                        || target instanceof Animal && !(target instanceof NeutralMob)
+                        || target instanceof TamableAnimal tamable && tamable.isTame());
     }
 
     public boolean isFriendlyTarget(@javax.annotation.Nullable LivingEntity target) {
@@ -885,57 +1010,74 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
     @Override
     public void setTarget(@javax.annotation.Nullable net.minecraft.world.entity.LivingEntity target) {
         if (this.isFriendlyTarget(target)) {
-            return; 
+            return;
         }
         if (target instanceof Player player && (player.isCreative() || player.isSpectator())) {
             return;
         }
-        super.setTarget(target); 
+        super.setTarget(target);
     }
 
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayerSq) {
-        return false; 
+        return false;
     }
 
     @Override
-    protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance difficulty) {
+    protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random,
+            DifficultyInstance difficulty) {
         this.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
     }
 
     @Override
-    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, SpawnGroupData spawnData) {
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty,
+            EntitySpawnReason spawnReason, SpawnGroupData spawnData) {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, spawnReason, spawnData);
         this.populateDefaultEquipmentSlots(level.getRandom(), difficulty);
         this.setBiomeFromHolder(level.getBiome(this.blockPosition()));
 
         return result;
     }
-   
 
     @Override
-    protected net.minecraft.sounds.SoundEvent getAmbientSound() { return net.minecraft.sounds.SoundEvents.VILLAGER_AMBIENT; }
+    protected net.minecraft.sounds.SoundEvent getAmbientSound() {
+        return net.minecraft.sounds.SoundEvents.VILLAGER_AMBIENT;
+    }
+
     @Override
-    protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damageSource) { return net.minecraft.sounds.SoundEvents.VILLAGER_HURT; }
+    protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damageSource) {
+        return net.minecraft.sounds.SoundEvents.VILLAGER_HURT;
+    }
+
     @Override
-    protected net.minecraft.sounds.SoundEvent getDeathSound() { return net.minecraft.sounds.SoundEvents.VILLAGER_DEATH; }
+    protected net.minecraft.sounds.SoundEvent getDeathSound() {
+        return net.minecraft.sounds.SoundEvents.VILLAGER_DEATH;
+    }
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        // 騎馬經過兩格高屋簷／樹葉等低矮方塊時，立刻安全下馬避免窒息傷害
+        if (this.isPassenger() && source.is(DamageTypes.IN_WALL)) {
+            if (this.getVehicle() instanceof net.minecraft.world.entity.Mob vehicle) {
+                vehicle.getNavigation().stop();
+            }
+            this.stopRiding();
+            return false;
+        }
+
         boolean wasHurt = super.hurtServer(level, source, amount);
 
         // 如果成功造成傷害，且攻擊者是玩家（近戰或遠程）
         if (wasHurt) {
             if (source.getEntity() instanceof Player || source.getDirectEntity() instanceof Player) {
                 level.sendParticles(
-                    ParticleTypes.ANGRY_VILLAGER,
-                    this.getX(), 
-                    this.getEyeY() + 0.5D, 
-                    this.getZ(),
-                    5,                    
-                    0.25D, 0.25D, 0.25D,  
-                    0.02D                  
-                );
+                        ParticleTypes.ANGRY_VILLAGER,
+                        this.getX(),
+                        this.getEyeY() + 0.5D,
+                        this.getZ(),
+                        5,
+                        0.25D, 0.25D, 0.25D,
+                        0.02D);
             }
         }
 
@@ -944,143 +1086,46 @@ public class VillageMilitiaEntity extends PathfinderMob implements CrossbowAttac
 
     @Override
     protected void blockUsingItem(
-        ServerLevel level,
-        LivingEntity attacker,
-        DamageSource source,
-        float damage,
-        boolean fullyBlocked
-    ) {
+            ServerLevel level,
+            LivingEntity attacker,
+            DamageSource source,
+            float damage,
+            boolean fullyBlocked) {
         super.blockUsingItem(level, attacker, source, damage, fullyBlocked);
 
         ItemStack blockingItem = this.getItemBlockingWith();
         BlocksAttacks blocksAttacks = blockingItem != null
-            ? blockingItem.get(DataComponents.BLOCKS_ATTACKS)
-            : null;
+                ? blockingItem.get(DataComponents.BLOCKS_ATTACKS)
+                : null;
         boolean isAxeAttack = attacker.getMainHandItem().is(ItemTags.AXES);
         boolean isRavagerAttack = attacker instanceof Ravager;
         float secondsToDisableBlocking = isRavagerAttack
-            ? 5.0F
-            : attacker.getSecondsToDisableBlocking();
+                ? 5.0F
+                : attacker.getSecondsToDisableBlocking();
         if ((isAxeAttack || isRavagerAttack)
-            && secondsToDisableBlocking > 0.0F
-            && blocksAttacks != null) {
+                && secondsToDisableBlocking > 0.0F
+                && blocksAttacks != null) {
             blocksAttacks.disable(level, this, secondsToDisableBlocking, blockingItem);
             this.shieldDisabledTicks = Math.max(
-                this.shieldDisabledTicks,
-                Math.max(
-                    SHIELD_DISABLED_MIN_TICKS,
-                    (int) Math.ceil(secondsToDisableBlocking * 20.0F)
-                )
-            );
+                    this.shieldDisabledTicks,
+                    Math.max(
+                            SHIELD_DISABLED_MIN_TICKS,
+                            (int) Math.ceil(secondsToDisableBlocking * 20.0F)));
         }
     }
 
+    @Override
+    public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
+        ItemStack itemInHand = player.getItemInHand(hand);
 
-@Override
-public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
-    ItemStack itemInHand = player.getItemInHand(hand);
-
-    // 戰鬥中不互動
-    if (this.getTarget() != null && this.getTarget().isAlive()) {
-        return InteractionResult.PASS;
-    }
-
-   
-    if (player.isShiftKeyDown()) {
-        Player owner = this.getOwner();
-        if (owner != null && owner != player) {
+        // 戰鬥中不互動
+        if (this.getTarget() != null && this.getTarget().isAlive()) {
             return InteractionResult.PASS;
         }
 
-        // --- Client 端處理 ---
-        if (this.level().isClientSide()) {
-
-            if (itemInHand.is(Items.EMERALD) || this.isPassenger()) {
-                return InteractionResult.SUCCESS_SERVER;
-            }
-            return InteractionResult.PASS;
-        }
-
-        // --- Server 端處理 ---
-        if (this.level() instanceof ServerLevel serverLevel) {
-
-            // =========================================================
-            // A. 手持綠寶石 + Shift + 右鍵：未僱傭時花費 3 綠寶石僱傭；已僱傭時免費輪切主動模式
-            // =========================================================
-            if (itemInHand.is(Items.EMERALD)) {
-                if (this.getOwner() == null) {
-                    this.hireFromPlayer(player);
-                } else {
-                    MilitiaMode nextMode = switch (this.getMilitiaMode()) {
-                        case IDLE -> MilitiaMode.FOLLOW;
-                        case FOLLOW -> MilitiaMode.GUARD;
-                        case GUARD -> MilitiaMode.PATROL;
-                        case PATROL -> MilitiaMode.IDLE;
-                    };
-                    this.applyModeFromGui(player, nextMode);
-                }
-                player.swing(hand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
-                return InteractionResult.SUCCESS_SERVER;
-            }
-
-       
-            if (hand == InteractionHand.MAIN_HAND && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()) {
-                if (this.isPassenger()) {
-                    this.stopRiding();
-                    this.level().broadcastEntityEvent(this, (byte)4); 
-                    return InteractionResult.SUCCESS_SERVER;
-                }
-            }
-        }
-    }
-
-        // 手持食物右鍵直接補給民兵糧食槽（僅限已僱傭之擁有者）
-        if (hand == InteractionHand.MAIN_HAND && !player.isShiftKeyDown() && !itemInHand.isEmpty() && itemInHand.has(DataComponents.FOOD)) {
-            Player owner = this.getOwner();
-            if (owner == null || owner != player) {
-                return InteractionResult.PASS;
-            }
-            ItemStack currentRation = this.getRationStack();
-            boolean canInsert = currentRation.isEmpty()
-                || (ItemStack.isSameItemSameComponents(currentRation, itemInHand)
-                    && currentRation.getCount() < currentRation.getMaxStackSize());
-            if (canInsert) {
-                if (this.level().isClientSide()) {
-                    return InteractionResult.SUCCESS;
-                }
-                if (this.level() instanceof ServerLevel serverLevel) {
-                    int giveCount = Math.min(itemInHand.getCount(), currentRation.isEmpty()
-                        ? itemInHand.getMaxStackSize()
-                        : currentRation.getMaxStackSize() - currentRation.getCount());
-                    if (giveCount > 0) {
-                        if (currentRation.isEmpty()) {
-                            this.setRationStack(itemInHand.copyWithCount(giveCount));
-                        } else {
-                            currentRation.grow(giveCount);
-                            this.setRationStack(currentRation);
-                        }
-                        if (!player.getAbilities().instabuild) {
-                            itemInHand.shrink(giveCount);
-                        }
-                        serverLevel.sendParticles(
-                            ParticleTypes.HAPPY_VILLAGER,
-                            this.getX(), this.getY() + 1.1D, this.getZ(),
-                            6, 0.3D, 0.35D, 0.3D, 0.02D
-                        );
-                        serverLevel.playSound(
-                            null, this.getX(), this.getY(), this.getZ(),
-                            SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.9F, 1.15F
-                        );
-                        player.sendOverlayMessage(Component.translatable("message.village_militia.food_given"));
-                        return InteractionResult.SUCCESS_SERVER;
-                    }
-                }
-            }
-        }
-
-        if (hand == InteractionHand.MAIN_HAND && itemInHand.isEmpty() && player.getOffhandItem().isEmpty() && !player.isShiftKeyDown()) {
-            Player owner = this.getOwner();
-            if (owner != null && owner != player) {
+        if (hand == InteractionHand.MAIN_HAND && itemInHand.isEmpty() && player.getOffhandItem().isEmpty()
+                && !player.isShiftKeyDown()) {
+            if (!this.canBeAccessedBy(player)) {
                 return InteractionResult.PASS;
             }
             if (this.level().isClientSide()) {
@@ -1090,7 +1135,8 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 class MilitiaMenuProvider implements MenuProvider, IMenuProviderExtension {
                     @Override
                     public net.minecraft.world.inventory.AbstractContainerMenu createMenu(
-                        int containerId, net.minecraft.world.entity.player.Inventory playerInventory, Player menuPlayer) {
+                            int containerId, net.minecraft.world.entity.player.Inventory playerInventory,
+                            Player menuPlayer) {
                         return new MilitiaEquipmentMenu(containerId, playerInventory, VillageMilitiaEntity.this);
                     }
 
@@ -1101,7 +1147,7 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
 
                     @Override
                     public void writeClientSideData(net.minecraft.world.inventory.AbstractContainerMenu menu,
-                                                    RegistryFriendlyByteBuf buffer) {
+                            RegistryFriendlyByteBuf buffer) {
                         buffer.writeVarInt(VillageMilitiaEntity.this.getId());
                     }
                 }
@@ -1113,16 +1159,17 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
 
         return super.interact(player, hand, location);
     }
-   
+
     private int lastHorseCheckTick = 0;
-   @Override
+
+    @Override
     public void aiStep() {
         super.aiStep();
-                                /// important
+        /// important
         if (this.level().isClientSide()) {
             if (this.militiaSwinging) {
                 this.militiaSwingTime++; // 強制讓 -1 變成 0, 1, 2, 3, 4, 5...
-                
+
                 // 原版揮手預設持續 6 個 tick
                 if (this.militiaSwingTime >= this.getMilitiaSwingDuration()) {
                     this.militiaSwingTime = 0;
@@ -1135,12 +1182,12 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 this.eatingAnimationTicks = 0;
             }
         }
-        
 
         if (!this.level().isClientSide()) {
-            
+
             // 1. 【原版收盾邏輯】如果 AI Goal 結束或失去目標，確保安全放下盾牌
-            if (this.getTarget() == null || this.getMainHandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem) {
+            if (this.getTarget() == null
+                    || this.getMainHandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem) {
                 if (this.isUsingItem() && this.getUsedItemHand() == net.minecraft.world.InteractionHand.OFF_HAND) {
                     this.stopUsingItem();
                 }
@@ -1165,16 +1212,15 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 } else if (this.tickCount % 6 == 0 && this.level() instanceof ServerLevel serverLevel) {
                     double angle = this.tickCount * 0.35D;
                     serverLevel.sendParticles(
-                        BLESSED_LEAVES,
-                        this.getX() + Math.cos(angle) * 0.55D,
-                        this.getY(0.5D),
-                        this.getZ() + Math.sin(angle) * 0.55D,
-                        2,
-                        0.12D,
-                        0.2D,
-                        0.12D,
-                        0.01D
-                    );
+                            BLESSED_LEAVES,
+                            this.getX() + Math.cos(angle) * 0.55D,
+                            this.getY(0.5D),
+                            this.getZ() + Math.sin(angle) * 0.55D,
+                            2,
+                            0.12D,
+                            0.2D,
+                            0.12D,
+                            0.01D);
                 }
             }
 
@@ -1185,54 +1231,39 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                     double radius = 0.52D;
                     double crownY = this.getEyeY() + 0.30D;
                     serverLevel.sendParticles(
-                        CAPTAIN_GOLD_DUST,
-                        this.getX() + Math.cos(angle) * radius,
-                        crownY,
-                        this.getZ() + Math.sin(angle) * radius,
-                        1,
-                        0.02D,
-                        0.02D,
-                        0.02D,
-                        0.0D
-                    );
+                            CAPTAIN_GOLD_DUST,
+                            this.getX() + Math.cos(angle) * radius,
+                            crownY,
+                            this.getZ() + Math.sin(angle) * radius,
+                            1,
+                            0.02D,
+                            0.02D,
+                            0.02D,
+                            0.0D);
                     serverLevel.sendParticles(
-                        CAPTAIN_BRIGHT_GOLD_DUST,
-                        this.getX() - Math.cos(angle) * radius,
-                        crownY,
-                        this.getZ() - Math.sin(angle) * radius,
-                        1,
-                        0.02D,
-                        0.02D,
-                        0.02D,
-                        0.0D
-                    );
+                            CAPTAIN_BRIGHT_GOLD_DUST,
+                            this.getX() - Math.cos(angle) * radius,
+                            crownY,
+                            this.getZ() - Math.sin(angle) * radius,
+                            1,
+                            0.02D,
+                            0.02D,
+                            0.02D,
+                            0.0D);
                 }
-                if (this.tickCount % 16 == 0) {
-                    serverLevel.sendParticles(
-                        ParticleTypes.END_ROD,
-                        this.getX(),
-                        this.getEyeY() + 0.45D,
-                        this.getZ(),
-                        1,
-                        0.32D,
-                        0.15D,
-                        0.32D,
-                        0.01D
-                    );
-                }
+
                 if (this.getTarget() != null && this.getTarget().isAlive() && this.tickCount % 10 == 0) {
                     double bodyAngle = -this.tickCount * 0.30D;
                     serverLevel.sendParticles(
-                        CAPTAIN_GOLD_DUST,
-                        this.getX() + Math.cos(bodyAngle) * 0.65D,
-                        this.getY(0.45D),
-                        this.getZ() + Math.sin(bodyAngle) * 0.65D,
-                        2,
-                        0.08D,
-                        0.12D,
-                        0.08D,
-                        0.01D
-                    );
+                            CAPTAIN_GOLD_DUST,
+                            this.getX() + Math.cos(bodyAngle) * 0.65D,
+                            this.getY(0.45D),
+                            this.getZ() + Math.sin(bodyAngle) * 0.65D,
+                            2,
+                            0.08D,
+                            0.12D,
+                            0.08D,
+                            0.01D);
                 }
             }
 
@@ -1241,10 +1272,9 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 boolean captainCombat = this.getTarget() != null && this.getTarget().isAlive();
                 boolean veteranBanner = this.getRank().ordinal() >= MilitiaRank.VETERAN.ordinal();
                 java.util.List<VillageMilitiaEntity> squad = serverLevel.getEntitiesOfClass(
-                    VillageMilitiaEntity.class,
-                    this.getBoundingBox().inflate(10.0D),
-                    LivingEntity::isAlive
-                );
+                        VillageMilitiaEntity.class,
+                        this.getBoundingBox().inflate(10.0D),
+                        LivingEntity::isAlive);
                 boolean anyFighting = captainCombat;
                 for (VillageMilitiaEntity ally : squad) {
                     if (ally.getTarget() != null && ally.getTarget().isAlive()) {
@@ -1257,37 +1287,35 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 }
                 if (anyFighting) {
                     serverLevel.sendParticles(
-                        ParticleTypes.END_ROD,
-                        this.getX(),
-                        this.getEyeY() + 0.85D,
-                        this.getZ(),
-                        4,
-                        0.3D,
-                        0.2D,
-                        0.3D,
-                        0.02D
-                    );
+                            ParticleTypes.END_ROD,
+                            this.getX(),
+                            this.getEyeY() + 0.85D,
+                            this.getZ(),
+                            4,
+                            0.3D,
+                            0.2D,
+                            0.3D,
+                            0.02D);
                 }
             }
 
             // 體力不足演出：戰鬥中低血量且未進食時冒出汗珠粒子
             if (this.getTarget() != null
-                && this.getTarget().isAlive()
-                && !this.isEatingFood()
-                && this.getHealth() <= this.getMaxHealth() * 0.35F
-                && this.tickCount % 14 == 0
-                && this.level() instanceof ServerLevel serverLevel) {
+                    && this.getTarget().isAlive()
+                    && !this.isEatingFood()
+                    && this.getHealth() <= this.getMaxHealth() * 0.35F
+                    && this.tickCount % 14 == 0
+                    && this.level() instanceof ServerLevel serverLevel) {
                 serverLevel.sendParticles(
-                    ParticleTypes.FALLING_WATER,
-                    this.getX(),
-                    this.getEyeY() + 0.1D,
-                    this.getZ(),
-                    3,
-                    0.22D,
-                    0.12D,
-                    0.22D,
-                    0.01D
-                );
+                        ParticleTypes.FALLING_WATER,
+                        this.getX(),
+                        this.getEyeY() + 0.1D,
+                        this.getZ(),
+                        3,
+                        0.22D,
+                        0.12D,
+                        0.22D,
+                        0.01D);
             }
 
             // 【重裝戰馬騎乘與卸載邏輯】
@@ -1297,15 +1325,20 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                     this.lastHorseCheckTick = this.tickCount;
 
                     net.minecraft.world.phys.AABB checkArea = this.getBoundingBox().inflate(2.0D);
-                    java.util.List<net.minecraft.world.entity.animal.equine.Horse> nearbyHorses = 
-                        this.level().getEntitiesOfClass(net.minecraft.world.entity.animal.equine.Horse.class, checkArea);
+                    java.util.List<net.minecraft.world.entity.animal.equine.Horse> nearbyHorses = this.level()
+                            .getEntitiesOfClass(net.minecraft.world.entity.animal.equine.Horse.class, checkArea);
 
                     for (net.minecraft.world.entity.animal.equine.Horse horse : nearbyHorses) {
-                       
-                        boolean hasSaddle = !horse.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.SADDLE).isEmpty();
+
+                        boolean hasSaddle = !horse.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.SADDLE)
+                                .isEmpty();
                         boolean hasNoPassengers = horse.getPassengers().isEmpty();
 
-                        if (horse.isAlive() && hasNoPassengers && hasSaddle  && !horse.isLeashed()) {
+                        if (horse.isAlive()
+                                && hasNoPassengers
+                                && hasSaddle
+                                && !horse.isLeashed()
+                                && VillageBellRallyGoal.hasHeadroom(this.level(), horse.blockPosition(), 3)) {
                             this.startRiding(horse);
                             break;
                         }
@@ -1313,7 +1346,7 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 }
             } else {
                 // =================【 下馬邏輯 】=================
-                
+
                 if (this.getVehicle() instanceof net.minecraft.world.entity.animal.equine.Horse horse) {
                     if (!this.isAllowMounting()) {
                         this.stopRiding();
@@ -1330,20 +1363,27 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 }
             }
 
-            // 4. 【原版逃生邏輯】每 20 ticks 在水或岩漿中尋找陸地導航
-            if (this.tickCount % 20 == 0 && (this.isInWater() || this.isInLava()) && this.getTarget() == null && this.getNavigation().isDone()) {
-                net.minecraft.world.phys.Vec3 landPos = net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this, 10, 7);
-                
+            // 4. 【撿起地面食物】每 5 ticks 檢查腳邊可食用的掉落食物收入糧食槽
+            if (this.tickCount % 5 == 0) {
+                this.pickupNearbyFood();
+            }
+
+            // 5. 【原版逃生邏輯】每 20 ticks 在水或岩漿中尋找陸地導航
+            if (this.tickCount % 20 == 0 && (this.isInWater() || this.isInLava()) && this.getTarget() == null
+                    && this.getNavigation().isDone()) {
+                net.minecraft.world.phys.Vec3 landPos = net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this,
+                        10, 7);
+
                 if (landPos != null) {
                     // 如果在岩漿裡，逃命速度加成到 1.5D！在水裡則維持 1.0D
                     double speed = this.isInLava() ? 1.4D : 1.0D;
                     this.getNavigation().moveTo(landPos.x, landPos.y, landPos.z, speed);
                 }
             }
-       
+
         }
     }
-    
+
     @Override
     public void rideTick() {
         super.rideTick();
@@ -1352,17 +1392,15 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
         }
     }
 
-   
     @Override
     public void handleEntityEvent(byte id) {
         if (id == 4) {
             if (this.level().isClientSide()) {
-                
-                this.stopUsingItem();      
+
+                this.stopUsingItem();
                 this.swing(
-                    net.minecraft.world.InteractionHand.MAIN_HAND,
-                    net.minecraft.world.item.component.SwingAnimation.DEFAULT
-                );
+                        net.minecraft.world.InteractionHand.MAIN_HAND,
+                        net.minecraft.world.item.component.SwingAnimation.DEFAULT);
                 this.militiaSwinging = true;
                 this.militiaSwingTime = 0;
                 this.militiaSwingingArm = net.minecraft.world.InteractionHand.MAIN_HAND;
@@ -1378,19 +1416,17 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
             super.handleEntityEvent(id);
         }
     }
-    
-
 
     @Override
     public void tick() {
         super.tick();
 
         if (!this.level().isClientSide()) {
-            
+
             if (this.getMainHandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem) {
-               
+
                 if (this.isUsingItem()) {
-                    
+
                     if (this.getPose() != net.minecraft.world.entity.Pose.CROUCHING) {
                         this.setPose(net.minecraft.world.entity.Pose.CROUCHING);
                         this.setShiftKeyDown(true);
@@ -1408,7 +1444,6 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                 }
             }
         }
-
 
         if (!this.level().isClientSide()) {
             if (this.heroCelebrateCooldown > 0) {
@@ -1432,16 +1467,15 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
                     }
                     if (this.tickCount % 10 == 0 && this.level() instanceof ServerLevel serverLevel) {
                         serverLevel.sendParticles(
-                            ParticleTypes.HAPPY_VILLAGER,
-                            this.getX(),
-                            this.getEyeY() + 0.35D,
-                            this.getZ(),
-                            3,
-                            0.3D,
-                            0.25D,
-                            0.3D,
-                            0.02D
-                        );
+                                ParticleTypes.HAPPY_VILLAGER,
+                                this.getX(),
+                                this.getEyeY() + 0.35D,
+                                this.getZ(),
+                                3,
+                                0.3D,
+                                0.25D,
+                                0.3D,
+                                0.02D);
                     }
                     if (this.celebrateTicks <= 0) {
                         setCelebrating(false);
@@ -1462,13 +1496,11 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
             }
         }
 
-
-
-        
     }
 
     @Override
-    protected void dropCustomDeathLoot(net.minecraft.server.level.ServerLevel serverLevel, net.minecraft.world.damagesource.DamageSource damageSource, boolean hitByPlayer) {
+    protected void dropCustomDeathLoot(net.minecraft.server.level.ServerLevel serverLevel,
+            net.minecraft.world.damagesource.DamageSource damageSource, boolean hitByPlayer) {
         super.dropCustomDeathLoot(serverLevel, damageSource, hitByPlayer);
 
         // 遍歷所有裝備欄位，並無條件 100% 噴在地上
@@ -1476,7 +1508,7 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
             ItemStack itemStack = this.getItemBySlot(slot);
             if (!itemStack.isEmpty()) {
                 this.spawnAtLocation(serverLevel, itemStack);
-                this.setItemSlot(slot, ItemStack.EMPTY); 
+                this.setItemSlot(slot, ItemStack.EMPTY);
             }
         }
 
@@ -1489,4 +1521,5 @@ public InteractionResult interact(Player player, InteractionHand hand, Vec3 loca
             }
         }
     }
+
 }

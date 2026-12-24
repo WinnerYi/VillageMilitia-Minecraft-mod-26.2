@@ -1,5 +1,6 @@
 package com.example.examplemod.menu;
 
+import com.example.examplemod.ExampleMod;
 import com.example.examplemod.entity.VillageMilitiaEntity;
 import javax.annotation.Nullable;
 import net.minecraft.world.Container;
@@ -24,6 +25,7 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
     public static final int BUTTON_TOGGLE_MOUNT = 4;
     public static final int BUTTON_HIRE = 5;
     public static final int BUTTON_DISMISS = 6;
+    public static final int BUTTON_PROMOTE_CAPTAIN = 7;
 
     public static final MenuType<MilitiaEquipmentMenu> TYPE = net.neoforged.neoforge.common.extensions.IMenuTypeExtension.create(
         MilitiaEquipmentMenu::new
@@ -45,13 +47,14 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         super(TYPE, containerId);
         this.militia = militia;
 
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.HEAD, 8, 8));
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.CHEST, 8, 26));
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.LEGS, 8, 44));
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.FEET, 8, 62));
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.MAINHAND, 77, 26));
-        this.addSlot(new EquipmentSlotAdapter(militia, EquipmentSlot.OFFHAND, 77, 62));
-        this.addSlot(new RationSlotAdapter(militia, 77, 8));
+        Player viewer = playerInventory.player;
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.HEAD, 8, 8));
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.CHEST, 8, 26));
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.LEGS, 8, 44));
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.FEET, 8, 62));
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.MAINHAND, 77, 26));
+        this.addSlot(new EquipmentSlotAdapter(militia, viewer, EquipmentSlot.OFFHAND, 77, 62));
+        this.addSlot(new RationSlotAdapter(militia, viewer, 77, 8));
 
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
@@ -82,10 +85,9 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
         if (militia == null) {
             return false;
         }
-        Player owner = militia.getOwner();
         return militia.isAlive()
             && player.distanceToSqr(militia) <= 64.0D
-            && (owner == null || owner == player);
+            && militia.canBeAccessedBy(player);
     }
 
     @Override
@@ -116,13 +118,14 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
             }
             case BUTTON_HIRE -> this.militia.hireFromPlayer(player);
             case BUTTON_DISMISS -> this.militia.dismissFromPlayer(player);
+            case BUTTON_PROMOTE_CAPTAIN -> this.militia.promoteToCaptainFromGui(player);
             default -> false;
         };
     }
 
     @Override
     public ItemStack quickMoveStack(Player player, int slotIndex) {
-        if (this.militia == null || this.militia.getOwner() != player) {
+        if (this.militia == null || !this.militia.isOwnedBy(player)) {
             return ItemStack.EMPTY;
         }
         Slot slot = this.slots.get(slotIndex);
@@ -166,39 +169,48 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
     private static final class RationSlotAdapter extends Slot {
         private final @Nullable VillageMilitiaEntity militia;
+        private final Player viewer;
 
-        private RationSlotAdapter(@Nullable VillageMilitiaEntity militia, int x, int y) {
+        private RationSlotAdapter(@Nullable VillageMilitiaEntity militia, Player viewer, int x, int y) {
             super(militia != null ? militia.getInventory() : new net.minecraft.world.SimpleContainer(1), 0, x, y);
             this.militia = militia;
+            this.viewer = viewer;
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
             return this.militia != null
-                && this.militia.getOwner() != null
+                && this.militia.isOwnedBy(this.viewer)
                 && !stack.isEmpty()
                 && stack.has(DataComponents.FOOD);
         }
 
         @Override
         public boolean mayPickup(Player player) {
-            return this.militia != null && this.militia.getOwner() == player;
+            return this.militia != null && this.militia.isOwnedBy(player);
+        }
+
+        @Override
+        public Identifier getNoItemIcon() {
+            return Identifier.fromNamespaceAndPath(ExampleMod.MODID, "container/slot/ration");
         }
     }
 
     private static final class EquipmentSlotAdapter extends Slot {
         private final @Nullable VillageMilitiaEntity militia;
+        private final Player viewer;
         private final EquipmentSlot equipmentSlot;
 
-        private EquipmentSlotAdapter(@Nullable VillageMilitiaEntity militia, EquipmentSlot equipmentSlot, int x, int y) {
+        private EquipmentSlotAdapter(@Nullable VillageMilitiaEntity militia, Player viewer, EquipmentSlot equipmentSlot, int x, int y) {
             super(new EquipmentContainer(militia, equipmentSlot), 0, x, y);
             this.militia = militia;
+            this.viewer = viewer;
             this.equipmentSlot = equipmentSlot;
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            if (militia == null || militia.getOwner() == null) {
+            if (militia == null || !militia.isOwnedBy(this.viewer)) {
                 return false;
             }
             if (equipmentSlot == EquipmentSlot.MAINHAND
@@ -214,7 +226,7 @@ public class MilitiaEquipmentMenu extends AbstractContainerMenu {
 
         @Override
         public boolean mayPickup(Player player) {
-            return militia != null && militia.getOwner() == player;
+            return militia != null && militia.isOwnedBy(player);
         }
 
         @Override

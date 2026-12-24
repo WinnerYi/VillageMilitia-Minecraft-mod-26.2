@@ -22,5 +22,6 @@ public class VillageMilitiaClient {
 
     private void registerMenuScreens(RegisterMenuScreensEvent event) {
         event.register(ExampleMod.MILITIA_EQUIPMENT_MENU.get(), MilitiaEquipmentScreen::new);
+        event.register(ExampleMod.DRUID_COMMAND_MENU.get(), DruidCommandScreen::new);
     }
 }

@@ -67,7 +67,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
     public VillageMilitiaRenderer(EntityRendererProvider.Context context) {
         super(
             context, 
-            new VillageMilitiaModel(context.bakeLayer(ModelLayers.VINDICATOR)),
+            new VillageMilitiaModel(VillageMilitiaModel.createBodyLayer().bakeRoot()),
             0.5F
         );
         this.addLayer(new MilitiaCaptainCapeLayer(this));
@@ -82,6 +82,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
         public boolean isEatingFood = false;
         public float eatingAnimTicks = 0.0F;
         public boolean isCaptain = false;
+        public boolean hasChestplate = false;
         public String biomeType = "plains";
         public boolean isHoldingCrossbow = false;
         public boolean isHoldingBow = false; 
@@ -117,6 +118,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
         state.isEatingFood = entity.isEatingFood();
         state.eatingAnimTicks = entity.getEatingAnimationTicks() + partialTick;
         state.isCaptain = entity.getRank() == VillageMilitiaEntity.MilitiaRank.CAPTAIN;
+        state.hasChestplate = !state.chestEquipment.isEmpty();
         state.biomeType = entity.getBiomeType();
         
      
@@ -352,6 +354,10 @@ public class VillageMilitiaRenderer extends MobRenderer<
             armorModel.setupAnim(state);
             ResourceKey<net.minecraft.world.item.equipment.EquipmentAsset> assetId =
                 equippable.assetId().orElseThrow();
+            poseStack.pushPose();
+            if (slot == EquipmentSlot.CHEST) {
+                poseStack.scale(1.0F, 1.0F, 1.04F);
+            }
             this.equipmentRenderer.renderLayers(
                 layerType,
                 assetId,
@@ -363,6 +369,7 @@ public class VillageMilitiaRenderer extends MobRenderer<
                 packedLight,
                 state.outlineColor
             );
+            poseStack.popPose();
         }
     }
 
